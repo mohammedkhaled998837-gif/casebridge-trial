@@ -1,0 +1,155 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (py${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install --no-deps -e .
+      - name: Lint
+        run: ruff check src tests
+      - name: Format check
+        run: ruff format --check src tests
+      - name: Typecheck
+        run: mypy
+      - name: Test with coverage gate
+        run: python -m pytest --cov=casebridge --cov-report=term-missing --cov-fail-under=91
+
+  duplication:
+    name: anti-duplication cap
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      # Cap ratchets down only: merge near-duplicates, never raise it.
+      # Baseline at introduction (round 41): 72.65% on src/casebridge;
+      # cap lowered to 70.3% at round-41 close (measured 70.23%),
+      # then to 68.6% at round-42 close (measured 68.53%),
+      # then to 67.8% at round-43 close (measured 67.75%),
+      # then to 63.9% at round-44 close (measured 63.79%),
+      # then to 61.9% at round-45 close (measured 61.84%),
+      # then to 61.3% at round-46 close (measured 61.24%),
+      # then to 59.9% at round-47 close (measured 59.84%),
+      # then to 59.7% at round-48 close (measured 59.67%),
+      # then to 59.4% at round-49 close (measured 59.38%),
+      # then to 56.6% at round-50 close (measured 56.53%),
+      # then to 56.4% at round-51 close (measured 56.28%),
+      # then to 56.3% at round-52 close (measured 56.22%),
+      # then to 54.8% at round-53 close (measured 54.77%),
+      # to 54.3% at round-54 close, then to 53.5% at round-55 close
+      # (measured 53.44%), to 53.2% at round-56 close, then to
+      # 47.0% at round-59 close (measured 46.88%), then to 45.4%
+      # at round-60 close (measured 45.37%), then to 45.1%
+      # at round-61 close (measured 45.01%), then to 44.2%
+      # at round-62 close (measured 44.18%), then to 43.7%
+      # at round-63 close (measured 43.65%), then to 43.3%
+      # at round-64 close (measured 43.27%), then to 42.7%
+      # at round-65 close (measured 42.62%), then to 42.3%
+      # at round-66 close (measured 42.23%), then to 41.3%
+      # at round-67 close (measured 41.25%), then to 41.1%
+      # at round-68 close (measured 41.10%), then to 40.9%
+      # at round-69 close (measured 40.81%), then to 40.6%
+      # at round-70 close (measured 40.50%), then to 39.6%
+      # at round-71 close (measured 39.53%), then to 38.7%
+      # at round-72 close (measured 38.69%), then to 38.6%
+      # at round-73 close (measured 38.56%), then to 38.3%
+      # at round-74 close (measured 38.21%), then to 38.0%
+      # at round-75 close (measured 37.95%), then to 37.6%
+      # at round-76 close (measured 37.54%), then to 36.6%
+      # at round-77 close (measured 36.53%), then to 36.1%
+      # at round-78 close (measured 36.07%), then to 35.8%
+      # at round-79 close (measured 35.74%), then to 35.7%
+      # at round-80 close (measured 35.61%), then to 35.5%
+      # at round-81 close (measured 35.41%), then to 35.3%
+      # at round-82 close (measured 35.28%), then to 35.1%
+      # at round-83 close (measured 35.07%), then to 34.7%
+      # at round-84 close (measured 34.67%), then to 34.6%
+      # at round-85 close (measured 34.58%), then to 34.4%
+      # at round-86 close (measured 34.36%), then to 34.2%
+      # at round-87 close (measured 34.10%), then to 34.1%
+      # at round-88 close (measured 34.02%), then to 33.8%
+      # at round-89 close (measured 33.74%), then to 32.8%
+      # at round-90 close (measured 32.76%), then to 32.5%
+      # at round-91 close (measured 32.47%), then to 32.3%
+      # at round-92 close (measured 32.25%), then to 32.2%
+      # at round-93 close (measured 32.16%), then to 32.0%
+      # at round-94 close (measured 31.99%), then to 31.7%
+      # at round-95 close (measured 31.61%), then to 31.6%
+      # at round-96 close (measured 31.55%), then to 30.9%
+      # at round-97 close (measured 30.83%), then to 27.1%
+      # at round-98 close (measured 27.06%), then to 26.8%
+      # at round-99 close (measured 26.75%), then to 26.2%
+      # at round-100 close (measured 26.19%), then to 25.9%
+      # at round-101 close (measured 25.87%), then to 25.7% at round-102
+      # (measured 25.67%), then to 24.6% at round-103 (measured 24.53%),
+      # then to 24.5% at round-104 (measured 24.42%).
+      - name: Duplication cap
+        run: python scripts/check_duplication.py --max-percent 23.6
+
+  audit:
+    name: dependency audit (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install locked dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: pip-audit
+        run: pip-audit -r requirements-dev.txt
+
+  build:
+    name: build distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install locked dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Build sdist and wheel
+        run: python -m build
+      - name: Smoke-test the wheel in a clean environment
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install dist/*.whl
+          /tmp/smoke/bin/casebridge --version
+          /tmp/smoke/bin/casebridge --db /tmp/smoke.db --json health
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: distributions
+          path: dist/

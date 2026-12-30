@@ -1,0 +1,14 @@
+services:
+  casebridge:
+    build: .
+    image: casebridge:latest
+    environment:
+      CASEBRIDGE_LOG_LEVEL: ${CASEBRIDGE_LOG_LEVEL:-WARNING}
+    volumes:
+      - casebridge-data:/data
+    # One-shot CLI: override the command per run, e.g.
+    #   docker compose run --rm casebridge --actor coordinator report-summary
+    command: ["health"]
+
+volumes:
+  casebridge-data:

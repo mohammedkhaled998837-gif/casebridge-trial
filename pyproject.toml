@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "casebridge"
+dynamic = ["version"]
+description = "Legal-aid clinic administration CLI: intakes, matters, deadlines, sessions, volunteers, funding, feedback, retention, outreach, QA reviews, safeguarding log, governance, strategy/KPIs, risk register, premises, digital inclusion, impact measurement, staff wellbeing/caseload, interpreter QA, partnership MOUs, involvement panels, volunteer recruitment campaigns, records schedule reviews and destruction batches, annual report data pack, equality monitoring aggregates, language access planning, casework supervision, funder reporting packs, community legal education, referral pathways, client journey mapping, accreditation readiness, pro bono panel matching, limitation-date diary, complaints handling, grant milestone tracking, staff absence cover, correspondence log, policy register, supplier procurement, staff CPD, asset register and stocktakes, data-protection requests and breaches, insurance cover and claims, donations and fundraising, staff timesheets, matter disbursements and client expenses, IT systems and access reviews, duty rota, onboarding, workplace safety, backups, bookable rooms, staff appraisals, travel claims, site keys, petty cash, supplies inventory, training bookings, original-documents custody, client transport vouchers, lone-working sessions, interpreter agency bookings, confidential waste, written translation jobs, archive boxes, vehicle pool, reasonable adjustments, visitor log, post room and franking, first-aid equipment, utility meters and bills, fire safety equipment and drills, cleaning schedules and visits, IT helpdesk tickets, PPE stock and issues, PAT appliance testing, appointment reminders, parking bays and permits, resource library loans, water outlet flushing, emergency lighting tests, DSE workstation assessments, access equipment inspections, asbestos register, COSHH chemicals, lost property, Gift Aid claims, pest control contracts, winter gritting salt stores, indoor air quality monitors, business continuity exercises, passenger lifts, heating boilers, kitchen fridge temperature logs, defibrillator readiness"
+readme = "README.md"
+authors = [{ name = "Trial Author" }]
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["structlog>=24", "tzdata; sys_platform == 'win32'"]
+
+[project.optional-dependencies]
+sentry = ["sentry-sdk>=2"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.11", "pip-audit>=2.7", "build>=1.2"]
+
+[project.scripts]
+casebridge = "casebridge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+markers = [
+    "scratch_db: build databases from scratch instead of copying the session template",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.format]
+# Pack imports/calls that fit instead of one name per line.
+skip-magic-trailing-comma = true
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "S", "UP"]
+ignore = ["S608"]  # SQL identifiers come only from module allowlists; values are bound
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+split-on-trailing-comma = false
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = ["S101"]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"
+files = "src/casebridge"
+
+[tool.setuptools.dynamic]
+version = { attr = "casebridge.__version__" }

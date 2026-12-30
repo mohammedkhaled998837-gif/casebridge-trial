@@ -1,0 +1,341 @@
+"""Purchase orders and supplier invoices with segregation of duties.
+
+Operations only, money in integer cents. The person who requests a
+purchase order never approves it; invoices are matched against the
+order, and cumulative invoicing beyond the order value needs a
+variance note. An invoice is approved by someone other than the
+requester before it can be paid.
+"""
+
+from datetime import date
+
+from . import helpers, listing, procurement, validation
+from .entries import Conn, Counts, Record
+from .errors import RuleError, StateError, ValidationError
+from .store import Store
+
+PO_STATUSES = ("draft", "approved", "received", "cancelled")
+INVOICE_STATUSES = ("received", "approved", "paid", "disputed")
+
+
+def order_detail(conn: Conn, order_id: int) -> Record:
+    order = helpers.fetch_dict(conn, "purchase_orders", order_id)
+    invoices = helpers.select_rows(
+        conn, "supplier_invoices WHERE purchase_order_id = ? ORDER BY received_on, id", (order_id,)
+    )
+    order["invoices"] = invoices
+    order["invoiced_cents"] = sum(
+        int(i["amount_cents"]) for i in invoices if i["status"] != "disputed"
+    )
+    order["paid_cents"] = sum(int(i["amount_cents"]) for i in invoices if i["status"] == "paid")
+    order["remaining_cents"] = int(order["amount_cents"]) - int(order["invoiced_cents"])
+    return order
+
+
+def add_order(
+    store: Store,
+    actor: str,
+    *,
+    supplier_id: int,
+    title: str,
+    amount_cents: int,
+    requested_by_staff_id: int,
+    category: str = "other",
+    contract_id: int | None = None,
+    note: str = "",
+) -> Record:
+    actor, title = helpers.actor_text(actor, title, "title")
+    amount_cents, category = helpers.int_choice(
+        amount_cents,
+        "amount_cents",
+        1,
+        10**12,
+        category,
+        "category",
+        procurement.SUPPLIER_CATEGORIES,
+    )
+    note = validation.optional_text(note, "note")
+    with store.write() as conn:
+        supplier = helpers.get_row(conn, "suppliers", supplier_id)
+        if supplier["status"] != "active":
+            raise RuleError(f"supplier {supplier_id} is {supplier['status']}; orders need active")
+        requester = helpers.get_row(conn, "staff", requested_by_staff_id)
+        if not requester["active"]:
+            raise RuleError(f"staff {requested_by_staff_id} is inactive")
+        if contract_id is not None:
+            contract = helpers.get_row(conn, "supplier_contracts", contract_id)
+            if int(contract["supplier_id"]) != supplier_id:
+                raise RuleError("contract belongs to a different supplier")
+            if contract["status"] not in ("active", "notice_given"):
+                raise RuleError(f"contract {contract_id} is {contract['status']}")
+        order_id = helpers.insert_fields(
+            conn,
+            "purchase_orders",
+            "supplier_id contract_id title category amount_cents requested_by_staff_id note",
+            (supplier_id, contract_id, title, category, amount_cents, requested_by_staff_id, note),
+        )
+        helpers.audit(
+            conn,
+            actor,
+            "purchase_order.add",
+            "purchase_orders",
+            order_id,
+            f"supplier={supplier_id} amount_cents={amount_cents}",
+        )
+        return order_detail(conn, order_id)
+
+
+def approve_order(
+    store: Store, actor: str, order_id: int, *, approved_by_staff_id: int, on: object = None
+) -> Record:
+    actor, day = helpers.actor_day(actor, on, "on")
+    with store.write() as conn:
+        order = helpers.fetch_status(conn, "purchase_orders", order_id, "draft", "purchase order")
+        approver = helpers.get_row(conn, "staff", approved_by_staff_id)
+        if not approver["active"]:
+            raise RuleError(f"staff {approved_by_staff_id} is inactive")
+        if approved_by_staff_id == int(order["requested_by_staff_id"]):
+            raise RuleError("requester cannot approve their own purchase order")
+        helpers.update_fields(
+            conn,
+            "purchase_orders",
+            order_id,
+            "status approved_by_staff_id ordered_on",
+            ("approved", approved_by_staff_id, day.isoformat()),
+        )
+        helpers.audit(
+            conn,
+            actor,
+            "purchase_order.approve",
+            "purchase_orders",
+            order_id,
+            f"approver={approved_by_staff_id}",
+        )
+        return order_detail(conn, order_id)
+
+
+def transition_order(
+    store: Store, actor: str, order_id: int, *, to_status: str, on: object = None
+) -> Record:
+    """Mark received, or cancel while no live invoices exist."""
+    actor, to_status = helpers.actor_choice(actor, to_status, "status", ("received", "cancelled"))
+    day = validation.parse_date(on, "on") if on is not None else date.today()
+    with store.write() as conn:
+        order = helpers.get_row(conn, "purchase_orders", order_id)
+        if to_status == "received":
+            if order["status"] != "approved":
+                raise StateError(f"purchase order {order_id} is {order['status']}")
+            helpers.update_fields(
+                conn,
+                "purchase_orders",
+                order_id,
+                "status received_on",
+                ("received", day.isoformat()),
+            )
+        else:
+            if order["status"] not in ("draft", "approved"):
+                raise StateError(f"purchase order {order_id} is {order['status']}")
+            live = helpers.row_count(
+                conn,
+                "supplier_invoices WHERE purchase_order_id = ? AND status != 'disputed'",
+                (order_id,),
+            )
+            if live:
+                raise RuleError("purchase order has live invoices; cannot cancel")
+            helpers.update_fields(conn, "purchase_orders", order_id, "status", ("cancelled",))
+        helpers.audit(
+            conn, actor, "purchase_order.transition", "purchase_orders", order_id, to_status
+        )
+        return order_detail(conn, order_id)
+
+
+list_orders = listing.detail_lister(
+    "purchase_orders|id|supplier_id:int? status:str?",
+    order_detail,
+    (
+        ("parent", "supplier_id", "supplier_id", "suppliers"),
+        ("choice", "status", "status", PO_STATUSES),
+    ),
+)
+
+
+def invoice_detail(conn: Conn, invoice_id: int, *, as_of: date | None = None) -> Record:
+    invoice = helpers.fetch_dict(conn, "supplier_invoices", invoice_id)
+    day = as_of or date.today()
+    invoice["overdue"] = bool(
+        invoice["status"] in ("received", "approved")
+        and date.fromisoformat(str(invoice["due_on"])) < day
+    )
+    return invoice
+
+
+def add_invoice(
+    store: Store,
+    actor: str,
+    *,
+    purchase_order_id: int,
+    invoice_ref: str,
+    amount_cents: int,
+    received_on: object = None,
+    due_on: object = None,
+    variance_note: str = "",
+) -> Record:
+    actor, invoice_ref = helpers.actor_text(actor, invoice_ref, "invoice_ref", 120)
+    amount_cents = validation.require_int(amount_cents, "amount_cents", minimum=1, maximum=10**12)
+    received = (
+        validation.parse_date(received_on, "received_on")
+        if received_on is not None
+        else date.today()
+    )
+    due = validation.parse_date(due_on, "due_on") if due_on is not None else received
+    if due < received:
+        raise ValidationError("due_on must not be before received_on")
+    variance_note = validation.optional_text(variance_note, "variance_note")
+    with store.write() as conn:
+        order = helpers.get_row(conn, "purchase_orders", purchase_order_id)
+        if order["status"] not in ("approved", "received"):
+            raise StateError(
+                f"purchase order {purchase_order_id} is {order['status']};"
+                " invoices need an approved order"
+            )
+        duplicate = conn.execute(
+            "SELECT i.id FROM supplier_invoices i"
+            " JOIN purchase_orders p ON p.id = i.purchase_order_id"
+            " WHERE p.supplier_id = ? AND i.invoice_ref = ?",
+            (int(order["supplier_id"]), invoice_ref),
+        ).fetchone()
+        if duplicate is not None:
+            raise RuleError(f"invoice reference {invoice_ref!r} already recorded for this supplier")
+        detail = order_detail(conn, purchase_order_id)
+        if (
+            int(detail["invoiced_cents"]) + amount_cents > int(order["amount_cents"])
+            and not variance_note
+        ):
+            raise RuleError(
+                "cumulative invoicing exceeds the purchase order value;"
+                " a variance_note explaining the excess is required"
+            )
+        invoice_id = helpers.insert_fields(
+            conn,
+            "supplier_invoices",
+            "purchase_order_id invoice_ref amount_cents received_on due_on variance_note",
+            (
+                purchase_order_id,
+                invoice_ref,
+                amount_cents,
+                received.isoformat(),
+                due.isoformat(),
+                variance_note,
+            ),
+        )
+        helpers.audit(
+            conn,
+            actor,
+            "invoice.add",
+            "supplier_invoices",
+            invoice_id,
+            f"order={purchase_order_id} amount_cents={amount_cents}",
+        )
+        return invoice_detail(conn, invoice_id, as_of=received)
+
+
+def transition_invoice(
+    store: Store,
+    actor: str,
+    invoice_id: int,
+    *,
+    to_status: str,
+    approved_by_staff_id: int | None = None,
+    on: object = None,
+    dispute_note: str = "",
+) -> Record:
+    """Approve (not the requester), pay, dispute, or return from dispute."""
+    actor, to_status, day, dispute_note = helpers.transition_inputs(
+        actor, to_status, INVOICE_STATUSES, on, dispute_note, "status/on/dispute_note"
+    )
+    with store.write() as conn:
+        invoice = helpers.get_row(conn, "supplier_invoices", invoice_id)
+        current = str(invoice["status"])
+        allowed = {
+            "received": ("approved", "disputed"),
+            "approved": ("paid", "disputed"),
+            "disputed": ("received",),
+            "paid": (),
+        }[current]
+        if to_status not in allowed:
+            raise StateError(f"invoice {invoice_id} is {current}; cannot move to {to_status}")
+        if to_status == "approved":
+            if approved_by_staff_id is None:
+                raise ValidationError("approved_by_staff_id is required to approve an invoice")
+            approver = helpers.get_row(conn, "staff", approved_by_staff_id)
+            if not approver["active"]:
+                raise RuleError(f"staff {approved_by_staff_id} is inactive")
+            order = helpers.get_row(conn, "purchase_orders", int(invoice["purchase_order_id"]))
+            if approved_by_staff_id == int(order["requested_by_staff_id"]):
+                raise RuleError("purchase order requester cannot approve its invoice")
+        if to_status == "disputed" and not dispute_note:
+            raise ValidationError("dispute_note is required when disputing an invoice")
+        helpers.update_fields(
+            conn,
+            "supplier_invoices",
+            invoice_id,
+            status=to_status,
+            approved_by_staff_id=helpers.keep_unless(approved_by_staff_id, to_status, "approved"),
+            paid_on=helpers.keep_unless(day.isoformat(), to_status, "paid"),
+            dispute_note=helpers.keep_empty(dispute_note),
+        )
+        helpers.audit(conn, actor, "invoice.transition", "supplier_invoices", invoice_id, to_status)
+        return invoice_detail(conn, invoice_id, as_of=day)
+
+
+list_invoices = listing.detail_lister(
+    "supplier_invoices|due_on, id|status:str? as_of:object",
+    invoice_detail,
+    (("day", "as_of"), ("choice", "status", "status", INVOICE_STATUSES)),
+)
+
+
+def _procurement_report_body(store: Store, day: date) -> Record:
+    contracts = procurement.contracts_report_rows(store, day)
+    orders = list_orders(store)
+    invoices = list_invoices(store, as_of=day)
+    unpaid = [i for i in invoices if i["status"] in ("received", "approved")]
+    overdue = [i for i in unpaid if i["overdue"]]
+    committed = sum(
+        int(o["amount_cents"]) - int(o["paid_cents"])
+        for o in orders
+        if o["status"] in ("approved", "received")
+    )
+    spend_by_category: Counts = {}
+    order_category = {int(o["id"]): str(o["category"]) for o in orders}
+    for invoice in invoices:
+        if invoice["status"] == "paid":
+            category = order_category[int(invoice["purchase_order_id"])]
+            spend_by_category[category] = spend_by_category.get(category, 0) + int(
+                invoice["amount_cents"]
+            )
+    return {
+        "as_of": day.isoformat(),
+        "totals": {
+            "active_suppliers": len(procurement.list_suppliers(store, status="active")),
+            "active_contracts": len(contracts["active_contracts"]),
+            "contracts_annual_value_cents": contracts["annual_value_cents"],
+            "notice_overdue": len(contracts["notice_overdue"]),
+            "orders_awaiting_approval": sum(1 for o in orders if o["status"] == "draft"),
+            "committed_unpaid_cents": committed,
+            "unpaid_invoices": len(unpaid),
+            "unpaid_cents": sum(int(i["amount_cents"]) for i in unpaid),
+            "overdue_invoices": len(overdue),
+            "disputed_invoices": sum(1 for i in invoices if i["status"] == "disputed"),
+            "paid_cents": sum(int(i["amount_cents"]) for i in invoices if i["status"] == "paid"),
+        },
+        "notice_overdue": contracts["notice_overdue"],
+        "notice_due_soon": contracts["notice_due_soon"],
+        "contracts_ending_90d": contracts["ending_90d"],
+        "overdue_invoices": overdue,
+        "unpaid_invoices": unpaid,
+        "spend_by_category_cents": spend_by_category,
+    }
+
+
+procurement_report = listing.report_maker(_procurement_report_body)

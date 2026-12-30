@@ -1,0 +1,10 @@
+{
+  "eligibility_base_cents": 180000,
+  "eligibility_per_person_cents": 65000,
+  "eligibility_borderline_percent": 125,
+  "staff_capacity": 20,
+  "receipt_threshold_cents": 2500,
+  "supervisor_threshold_cents": 50000,
+  "small_cell_threshold": 5,
+  "attention_within_days": 14
+}

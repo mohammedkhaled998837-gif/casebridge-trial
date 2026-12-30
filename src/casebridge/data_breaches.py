@@ -18,6 +18,46 @@ BREACH_SEVERITIES = validation.SEVERITIES
 BREACH_STATUSES = ("reported", "contained", "investigating", "notified", "closed")
 
 
+def _after(record: entries.Record, field: str, day: date) -> bool:
+    value = record[field]
+    return bool(value) and date.fromisoformat(str(value)) > day
+
+
+def _present_breach_as_of(record: entries.Record, actions: list[entries.Record], day: date) -> None:
+    """Stand a breach on ``day``: later milestones have not happened.
+
+    Containment, both notifications, closure and action completion
+    are dated, so each one after ``day`` is hidden and the breach
+    reads open again at the latest milestone reached by then. The
+    investigating step and an action's creation carry no day of
+    their own, so they stand as recorded rather than inventing one.
+    """
+    if _after(record, "contained_on", day):
+        record["contained_on"] = None
+        record["containment_note"] = ""
+    for field in ("regulator_notified_on", "subjects_notified_on"):
+        if _after(record, field, day):
+            record[field] = None
+    if _after(record, "closed_on", day):
+        record["closed_on"] = None
+        record["root_cause"] = ""
+        if record["regulator_notified_on"]:
+            record["status"] = "notified"
+        elif record["contained_on"]:
+            record["status"] = "contained"
+        else:
+            record["status"] = "reported"
+    elif record["status"] == "notified" and not record["regulator_notified_on"]:
+        record["status"] = "contained" if record["contained_on"] else "reported"
+    elif record["status"] == "contained" and not record["contained_on"]:
+        record["status"] = "reported"
+    for action in actions:
+        if _after(action, "completed_on", day):
+            action["completed_on"] = None
+            action["evidence"] = ""
+            action["status"] = "open"
+
+
 def breach_detail(
     conn: entries.Conn, breach_id: int, *, as_of: date | None = None, restricted: bool = True
 ) -> entries.Record:
@@ -26,6 +66,7 @@ def breach_detail(
     actions = helpers.select_rows(
         conn, "breach_actions WHERE breach_id = ? ORDER BY due_on, id", (breach_id,)
     )
+    _present_breach_as_of(record, actions, day)
     record["actions"] = actions
     record["open_actions"] = sum(1 for a in actions if a["status"] == "open")
     record["overdue_actions"] = sum(
@@ -287,13 +328,34 @@ def resolve_breach_action(
         return breach_detail(conn, int(action["breach_id"]), as_of=day)
 
 
-# Breaches without summaries (metadata and posture only).
-list_breaches = listing.detail_lister(
-    "data_breaches|discovered_on DESC, id DESC|status:str? severity:str? as_of:object",
-    breach_detail,
-    ("day;choice:status;choice:severity", BREACH_STATUSES, BREACH_SEVERITIES),
-    detail_kwargs={"restricted": False},
-)
+def list_breaches(
+    store: Store, *, status: str | None = None, severity: str | None = None, as_of: object = None
+) -> list[entries.Record]:
+    """Breaches discovered by the as-of day, without summaries.
+
+    Metadata and posture only. The status filter judges the
+    presented status, so a breach closed after the day still
+    lists as open on that day.
+    """
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    if status is not None:
+        validation.require_choice(status, "status", BREACH_STATUSES)
+    if severity is not None:
+        validation.require_choice(severity, "severity", BREACH_SEVERITIES)
+    rows = helpers.select_rows(
+        store.conn,
+        "data_breaches WHERE discovered_on <= ? ORDER BY discovered_on DESC, id DESC",
+        (day.isoformat(),),
+    )
+    listed = [
+        breach_detail(store.conn, int(row["id"]), as_of=day, restricted=False) for row in rows
+    ]
+    return [
+        record
+        for record in listed
+        if (status is None or record["status"] == status)
+        and (severity is None or record["severity"] == severity)
+    ]
 
 
 def _data_protection_report_body(store: Store, day: date) -> entries.Record:

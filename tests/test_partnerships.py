@@ -102,7 +102,7 @@ def test_commitments_and_report(clinic, partner):
     assert row["review_overdue"] is True
     assert report["totals"]["active"] == 1
     done = partnerships.complete_commitment(
-        store, ACTOR, commitment["id"], evidence_note="Minutes filed 2026-02-20"
+        store, ACTOR, commitment["id"], evidence_note="Minutes filed 2026-02-20", on="2026-02-20"
     )
     assert done["status"] == "done"
     assert (

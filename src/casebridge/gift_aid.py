@@ -37,15 +37,28 @@ def claim_detail(conn: entries.Conn, claim_id: int) -> entries.Record:
 
 
 def unclaimed_donations(
-    conn: entries.Conn, period_start: str, period_end: str
+    conn: entries.Conn, period_start: str, period_end: str, *, as_of: str | None = None
 ) -> list[entries.Row]:
+    # As of a past day, a gift refunded after that day was still
+    # received and claimable then; the refund belongs to its own
+    # month. Without as_of (claim creation today) only gifts still
+    # received count.
+    received = (
+        "d.status = 'received'"
+        if as_of is None
+        else "(d.status = 'received'"
+        " OR (d.status = 'refunded' AND d.refunded_on IS NOT NULL AND d.refunded_on > ?))"
+    )
+    params: tuple[str, ...] = (period_start, period_end)
+    if as_of is not None:
+        params = (as_of, period_start, period_end)
     return conn.execute(
         "SELECT d.id, d.amount_cents, d.received_on FROM donations d"
-        " WHERE d.gift_aid_declared = 1 AND d.status = 'received'"
+        f" WHERE d.gift_aid_declared = 1 AND {received}"
         " AND d.received_on BETWEEN ? AND ?"
         " AND d.id NOT IN (SELECT donation_id FROM gift_aid_claim_items)"
         " ORDER BY d.received_on, d.id",
-        (period_start, period_end),
+        params,
     ).fetchall()
 
 
@@ -228,8 +241,32 @@ list_items = listing.row_lister(
 )
 
 
+def _present_claim_as_of(claim: entries.Record, day: date) -> None:
+    """Show the claim as it stood on ``day``, not as it stands now.
+
+    A submission dated after the day had not happened then, so the
+    claim was still a draft with nothing paid or outstanding; a
+    payment dated after the day likewise leaves that day submitted
+    and unpaid, so an April payment never rewrites March's report
+    (money case 11: a closed month never changes). Rejection and
+    cancellation record no day of their own, so those statuses are
+    left as recorded rather than inventing a day.
+    """
+    if claim["submitted_on"] and str(claim["submitted_on"]) > day.isoformat():
+        claim["status"] = "draft"
+        claim["submitted_on"] = None
+        claim["paid_cents"] = 0
+        claim["outstanding_cents"] = 0
+    elif claim["paid_on"] and str(claim["paid_on"]) > day.isoformat():
+        claim["status"] = "submitted"
+        claim["paid_cents"] = 0
+        claim["outstanding_cents"] = int(claim["reclaim_total_cents"])
+
+
 def _gift_aid_report_body(store: Store, day: date) -> entries.Record:
     claims = list_claims(store)
+    for claim in claims:
+        _present_claim_as_of(claim, day)
     rows = [
         {
             "claim_id": c["id"],
@@ -251,7 +288,9 @@ def _gift_aid_report_body(store: Store, day: date) -> entries.Record:
         }
         for c in claims
     ]
-    unclaimed = unclaimed_donations(store.conn, "0001-01-01", day.isoformat())
+    unclaimed = unclaimed_donations(
+        store.conn, "0001-01-01", day.isoformat(), as_of=day.isoformat()
+    )
     by_status = helpers.group_entries(rows, "status")
     return {
         "as_of": day.isoformat(),

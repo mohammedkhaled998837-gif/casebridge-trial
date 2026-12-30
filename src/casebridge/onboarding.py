@@ -47,6 +47,41 @@ def _staff_name(conn: entries.Conn, staff_id: int | None) -> entries.OptText:
     return str(helpers.get_row(conn, "staff", staff_id)["name"])
 
 
+def _present_case_as_of(
+    case: entries.Record, tasks: list[entries.Record], reviews: list[entries.Record], day: date
+) -> None:
+    """Show the case as it stood on ``day``, not as it stands now.
+
+    A task completed, a review held, or a case completed or withdrawn
+    after the day had not happened then, so each reads open again and
+    its later detail is hidden. A waiver and a cancelled review carry
+    no recorded day, so they keep today's standing; no day is invented.
+    An extension held after the day likewise had not happened, though
+    the probation end it replaced was overwritten and cannot be shown.
+    """
+    stamp = day.isoformat()
+    for task in tasks:
+        if task["completed_on"] and str(task["completed_on"]) > stamp:
+            task["status"] = "pending"
+            task["completed_on"] = None
+            task["completed_by_staff_id"] = None
+            task["evidence_note"] = ""
+    for review in reviews:
+        if review["held_on"] and str(review["held_on"]) > stamp:
+            review["status"] = "scheduled"
+            review["held_on"] = None
+            review["outcome"] = ""
+            review["summary"] = ""
+            review["new_probation_ends_on"] = None
+    extended = any(r["status"] == "completed" and r["outcome"] == "extended" for r in reviews)
+    if case["completed_on"] and str(case["completed_on"]) > stamp:
+        case["status"] = "extended" if extended else "in_progress"
+        case["completed_on"] = None
+        case["outcome_note"] = ""
+    elif case["status"] == "extended" and not extended:
+        case["status"] = "in_progress"
+
+
 def _case_flags(conn: entries.Conn, case: entries.Record, day: date, case_id: int) -> None:
     case["staff_name"] = _staff_name(conn, int(case["staff_id"]))
     case["buddy_name"] = _staff_name(conn, case["buddy_staff_id"])
@@ -54,13 +89,14 @@ def _case_flags(conn: entries.Conn, case: entries.Record, day: date, case_id: in
     tasks = helpers.select_rows(
         conn, "onboarding_tasks WHERE case_id = ? ORDER BY sort_order, due_on, id", (case_id,)
     )
+    reviews = helpers.select_rows(
+        conn, "probation_reviews WHERE case_id = ? ORDER BY due_on, id", (case_id,)
+    )
+    _present_case_as_of(case, tasks, reviews, day)
     for task in tasks:
         task["overdue"] = task["status"] == "pending" and str(task["due_on"]) < day.isoformat()
         task["mandatory"] = bool(task["mandatory"])
     case["tasks"] = tasks
-    reviews = helpers.select_rows(
-        conn, "probation_reviews WHERE case_id = ? ORDER BY due_on, id", (case_id,)
-    )
     for review in reviews:
         review["reviewer_name"] = _staff_name(conn, int(review["reviewer_staff_id"]))
         review["overdue"] = (

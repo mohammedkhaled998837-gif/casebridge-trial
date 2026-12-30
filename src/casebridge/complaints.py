@@ -34,9 +34,59 @@ _TRANSITIONS = {
 }
 
 
+def _present_complaint_as_of(complaint: Record, day: date) -> Record:
+    """The complaint as it stood on ``day``, from its dated milestones.
+
+    Acknowledgement, response and closure each carry their day, so a
+    step taken after the day has not happened in that day's view: the
+    complaint is open again, its outcome and response are not shown,
+    and the overdue flags follow. Investigating and escalated carry
+    no day of their own, so they keep their recorded status unless a
+    dated milestone after the day proves an earlier one.
+    """
+    shown = dict(complaint)
+    acknowledged = complaint["acknowledged_on"]
+    responded = complaint["responded_on"]
+    closed = complaint["closed_on"]
+    if acknowledged and str(acknowledged) > day.isoformat():
+        shown["acknowledged_on"] = None
+    if responded and str(responded) > day.isoformat():
+        shown["responded_on"] = None
+        shown["response_summary"] = ""
+        shown["outcome"] = ""
+    if closed and str(closed) > day.isoformat():
+        shown["closed_on"] = None
+        if not shown["responded_on"]:
+            shown["outcome"] = ""
+            shown["response_summary"] = ""
+    if shown["closed_on"]:
+        shown["status"] = "closed"
+    elif closed and str(closed) > day.isoformat():
+        shown["status"] = "responded" if shown["responded_on"] else "acknowledged"
+        if not shown["acknowledged_on"]:
+            shown["status"] = "received"
+    elif responded and str(responded) > day.isoformat():
+        shown["status"] = "acknowledged" if shown["acknowledged_on"] else "received"
+    elif acknowledged and str(acknowledged) > day.isoformat():
+        shown["status"] = "received"
+    return shown
+
+
+def _present_action_as_of(action: Record, day: date) -> Record:
+    shown = dict(action)
+    completed = action["completed_on"]
+    if completed and str(completed) > day.isoformat():
+        shown["status"] = "open"
+        shown["completed_on"] = None
+        shown["evidence"] = ""
+    return shown
+
+
 def complaint_detail(conn: Conn, complaint_id: int, *, as_of: date | None = None) -> Record:
-    complaint = helpers.row_dict(helpers.get_row(conn, "complaints", complaint_id))
     day = as_of or date.today()
+    complaint = _present_complaint_as_of(
+        helpers.row_dict(helpers.get_row(conn, "complaints", complaint_id)), day
+    )
     received = date.fromisoformat(helpers.row_text(complaint, "received_on"))
     complaint["ack_due_on"] = (
         received + timedelta(days=helpers.row_int(complaint, "ack_target_days"))
@@ -55,9 +105,12 @@ def complaint_detail(conn: Conn, complaint_id: int, *, as_of: date | None = None
         and day.isoformat() > complaint["response_due_on"]
     )
     complaint["days_open"] = (day - received).days
-    complaint["actions"] = helpers.select_rows(
-        conn, "complaint_actions WHERE complaint_id = ? ORDER BY due_on, id", (complaint_id,)
-    )
+    complaint["actions"] = [
+        _present_action_as_of(action, day)
+        for action in helpers.select_rows(
+            conn, "complaint_actions WHERE complaint_id = ? ORDER BY due_on, id", (complaint_id,)
+        )
+    ]
     return complaint
 
 
@@ -307,11 +360,26 @@ def resolve_action(
         )
 
 
-list_complaints = listing.detail_lister(
-    "complaints|received_on, id|status:str? as_of:object",
-    complaint_detail,
-    ("day;choice:status", STATUSES),
-)
+def list_complaints(
+    store: Store, *, status: str | None = None, as_of: object = None
+) -> list[Record]:
+    """Complaints received by the as-of day, in that day's status.
+
+    The status filter matches the status the complaint had on the
+    day, so a complaint closed in April still lists as open in
+    March; a complaint received after the day is not in the list.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", STATUSES)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    rows = store.conn.execute(
+        "SELECT id FROM complaints WHERE received_on <= ? ORDER BY received_on, id",
+        (day.isoformat(),),
+    ).fetchall()
+    complaints = [complaint_detail(store.conn, int(row["id"]), as_of=day) for row in rows]
+    if status is not None:
+        complaints = [complaint for complaint in complaints if complaint["status"] == status]
+    return complaints
 
 
 def _complaints_report_body(store: Store, day: date) -> Record:
@@ -337,12 +405,22 @@ def _complaints_report_body(store: Store, day: date) -> Record:
             ack_days.append(
                 (date.fromisoformat(helpers.row_text(complaint, "acknowledged_on")) - received).days
             )
-    overdue_actions = helpers.select_rows(
-        store.conn,
-        "complaint_actions WHERE status IN ('open', 'in_progress') AND due_on IS NOT NULL"
-        " AND due_on < ? ORDER BY due_on, id",
-        (day.isoformat(),),
-    )
+    overdue_actions = [
+        _present_action_as_of(action, day)
+        for action in helpers.rows_dict(
+            store.conn.execute(
+                "SELECT complaint_actions.* FROM complaint_actions"
+                " JOIN complaints ON complaints.id = complaint_actions.complaint_id"
+                " WHERE complaints.received_on <= ?"
+                " AND complaint_actions.due_on IS NOT NULL"
+                " AND complaint_actions.due_on < ?"
+                " AND (complaint_actions.completed_on IS NULL"
+                " OR complaint_actions.completed_on > ?)"
+                " ORDER BY complaint_actions.due_on, complaint_actions.id",
+                (day.isoformat(), day.isoformat(), day.isoformat()),
+            ).fetchall()
+        )
+    ]
     return {
         "as_of": day.isoformat(),
         "totals": {

@@ -95,7 +95,7 @@ def add_intake(
     urgency = validation.require_choice(urgency, "urgency", validation.URGENCIES)
     summary = validation.require_text(summary, "summary", max_len=2000)
     received = validation.parse_date(received_on, "received_on")
-    if received > clinic_today(clinic_timezone):
+    if received > validation.refusal_today(clinic_today(clinic_timezone)):
         raise RuleError(f"received_on {received} is in the future; check the date")
     adverse = [validation.require_text(a, "adverse_party") for a in (adverse_parties or [])]
     with store.write() as conn:
@@ -356,7 +356,7 @@ def update_intake(
     )
     summary = validation.require_text(summary, "summary", max_len=2000)
     received = validation.parse_date(received_on, "received_on")
-    if received > clinic_today(clinic_timezone):
+    if received > validation.refusal_today(clinic_today(clinic_timezone)):
         raise RuleError(f"received_on {received} is in the future; check the date")
     with store.write() as conn:
         intake = helpers.get_row(conn, "intakes", intake_id)

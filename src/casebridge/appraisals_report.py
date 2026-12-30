@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from . import entries, helpers, listing
+from . import entries, helpers, listing, validation
 from .appraisals import (
     APPRAISAL_STATUSES,
     CYCLE_STATUSES,
@@ -83,11 +83,26 @@ def carry_over_objectives(
         return detail
 
 
-list_cycles = listing.detail_lister(
-    "appraisal_cycles|due_on, id|status:str? as_of:object",
-    cycle_detail,
-    ("choice:status;day", CYCLE_STATUSES),
-)
+def list_cycles(
+    store: Store, *, status: str | None = None, as_of: object = None
+) -> list[entries.Record]:
+    """Cycles whose period had started by the as-of day.
+
+    Each appraisal inside is presented as it stood that day, so a
+    review held later does not rewrite the earlier list; a cycle
+    whose period starts after the day is not in the list at all.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", CYCLE_STATUSES)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    rows = store.conn.execute(
+        "SELECT id FROM appraisal_cycles WHERE period_start <= ? ORDER BY due_on, id",
+        (day.isoformat(),),
+    ).fetchall()
+    cycles = [cycle_detail(store.conn, int(row["id"]), as_of=day) for row in rows]
+    if status is not None:
+        cycles = [cycle for cycle in cycles if cycle["status"] == status]
+    return cycles
 
 
 list_appraisals = listing.detail_lister(

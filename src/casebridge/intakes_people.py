@@ -235,14 +235,15 @@ def update_person(
             person_id,
             f"{full_name}; " + ("; ".join(changes) or "no change"),
         )
-        # Name, household and income feed the conflict and eligibility
-        # checks, so editing them invalidates any screening already done:
-        # the intake goes back to new and must be screened again.
-        if (row["full_name"], row["household_size"], row["monthly_income_cents"]) != (
-            name,
-            size,
-            income,
-        ):
+        # Household and income are the eligibility inputs, so editing
+        # them invalidates any screening already done: the intake goes
+        # back to new and must be screened again. A name correction
+        # alone is not an eligibility input: the band recorded at
+        # screening was judged under that day's limit and borderline
+        # percent, and correcting a spelling must not re-judge it
+        # under today's choices (money case 12). The name feeds only
+        # the conflict check, which is rechecked in place below.
+        if (row["household_size"], row["monthly_income_cents"]) != (size, income):
             stale = conn.execute(
                 "SELECT id FROM intakes WHERE person_id = ?"
                 " AND status IN ('screening', 'conflict_pending')",
@@ -266,25 +267,25 @@ def update_person(
                     "intake.screening_invalidated",
                     "intakes",
                     stale_row["id"],
-                    "person name/household/income edited after screening",
+                    "person household/income edited after screening",
                 )
-        # A rename can create (or clear) a conflict on an accepted
-        # intake whose matter is still open, which cannot simply go
-        # back to new like a screening one. Recheck both directions
-        # in this same operation: the renamed person's own accepted
-        # open-matter intakes (they may now be named adverse
-        # elsewhere, or match their own opponent), and every other
-        # screened or accepted open-matter intake whose opponent
-        # matched the old or the new name (their opponent may now
-        # be, or may have stopped being, a current client). A hit
-        # left on an accepted intake alerts a supervisor through
-        # the attention report.
+        # A rename can create (or clear) a conflict. Recheck both
+        # directions in this same operation: the renamed person's own
+        # screened intakes and accepted open-matter intakes (they may
+        # now be named adverse elsewhere, or match their own
+        # opponent), and every other screened or accepted open-matter
+        # intake whose opponent matched the old or the new name (their
+        # opponent may now be, or may have stopped being, a current
+        # client). A hit left on an accepted intake alerts a
+        # supervisor through the attention report. Eligibility is not
+        # touched: it stands as judged on the screening day.
         if row["full_name"] != name:
             own = conn.execute(
                 "SELECT i.* FROM intakes i WHERE i.person_id = ?"
-                " AND i.status = 'accepted'"
+                " AND (i.status IN ('screening', 'conflict_pending')"
+                " OR (i.status = 'accepted'"
                 " AND EXISTS (SELECT 1 FROM matters m WHERE m.intake_id = i.id"
-                " AND m.status IN ('open', 'on_hold')) ORDER BY i.id",
+                " AND m.status IN ('open', 'on_hold')))) ORDER BY i.id",
                 (person_id,),
             ).fetchall()
             others = conn.execute(

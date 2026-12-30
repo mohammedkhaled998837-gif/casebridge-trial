@@ -197,6 +197,25 @@ def today() -> date:
     return date.today()
 
 
+def refusal_today(clinic_day: date | None = None) -> date:
+    """The limit a future-date refusal compares against.
+
+    A refusal whose day is a clinic day (an intake received at the
+    clinic) passes that clinic's today, so an intake received after
+    clinic midnight is not refused because the device still says
+    yesterday. While today() is the real calendar day the clinic
+    day decides, ahead of or behind the device. When a test pins
+    today() the pinned day alone decides, for clinic refusals too,
+    so a scenario written in 2027 still records; the clinic day is
+    still computed first, so a bad timezone name is still refused
+    by name.
+    """
+    pinned = today()
+    if clinic_day is None or pinned != date.today():
+        return pinned
+    return clinic_day
+
+
 def require_not_future(day: date, field: str) -> date:
     """A movement that already happened cannot be dated tomorrow.
 

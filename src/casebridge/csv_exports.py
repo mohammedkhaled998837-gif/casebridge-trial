@@ -106,3 +106,132 @@ EXPORT_QUERIES["disbursement_movements"] = (
     "SELECT id, disbursement_id, kind, amount_cents, moved_on"
     " FROM disbursement_movements ORDER BY id",
 )
+
+# Columns that arrived by later ALTER (petty void day at v48,
+# decision reversal at v49) are not in the v15/v18 declarations, so
+# these registers are stated here in full, with the same columns in
+# the same order the derivation produced.
+EXPORT_QUERIES["petty_transactions"] = (
+    (
+        "id",
+        "float_id",
+        "kind",
+        "category",
+        "amount_cents",
+        "occurred_on",
+        "staff_id",
+        "status",
+        "voided_on",
+    ),
+    "SELECT id, float_id, kind, category, amount_cents, occurred_on,"
+    " staff_id, status, voided_on FROM petty_transactions ORDER BY id",
+)
+EXPORT_QUERIES["matter_disbursements"] = (
+    (
+        "id",
+        "matter_id",
+        "category",
+        "amount_cents",
+        "incurred_on",
+        "requested_by_staff_id",
+        "status",
+        "approved_by_staff_id",
+        "decided_on",
+        "paid_on",
+        "payment_reversed_on",
+        "decision_reversed_on",
+        "reversed_decision",
+        "recovered_cents",
+        "recovery_due_on",
+    ),
+    "SELECT id, matter_id, category, amount_cents, incurred_on,"
+    " requested_by_staff_id, status, approved_by_staff_id, decided_on,"
+    " paid_on, payment_reversed_on, decision_reversed_on,"
+    " reversed_decision, recovered_cents, recovery_due_on"
+    " FROM matter_disbursements ORDER BY id",
+)
+EXPORT_QUERIES["client_expense_claims"] = (
+    (
+        "id",
+        "person_id",
+        "matter_id",
+        "category",
+        "amount_cents",
+        "expense_on",
+        "status",
+        "decided_by_staff_id",
+        "decided_on",
+        "paid_on",
+        "payment_reversed_on",
+        "decision_reversed_on",
+        "reversed_decision",
+    ),
+    "SELECT id, person_id, matter_id, category, amount_cents, expense_on,"
+    " status, decided_by_staff_id, decided_on, paid_on,"
+    " payment_reversed_on, decision_reversed_on, reversed_decision"
+    " FROM client_expense_claims ORDER BY id",
+)
+
+# Columns that arrived by later ALTER (donation refund day at v45,
+# supplier-invoice approval/dispute days and purchase-order
+# cancellation day at v50) are not in the v13/v15 declarations, so
+# these registers are stated here in full, with the same columns in
+# the same order the derivation produced.
+EXPORT_QUERIES["donations"] = (
+    (
+        "id",
+        "donor_id",
+        "appeal_id",
+        "pledge_id",
+        "reference",
+        "amount_cents",
+        "received_on",
+        "method",
+        "restriction",
+        "gift_aid_declared",
+        "status",
+        "thanked_on",
+        "refunded_on",
+    ),
+    "SELECT id, donor_id, appeal_id, pledge_id, reference, amount_cents,"
+    " received_on, method, restriction, gift_aid_declared, status,"
+    " thanked_on, refunded_on FROM donations ORDER BY id",
+)
+EXPORT_QUERIES["supplier_invoices"] = (
+    (
+        "id",
+        "purchase_order_id",
+        "invoice_ref",
+        "amount_cents",
+        "received_on",
+        "due_on",
+        "status",
+        "approved_by_staff_id",
+        "approved_on",
+        "paid_on",
+        "disputed_on",
+        "dispute_returned_on",
+    ),
+    "SELECT id, purchase_order_id, invoice_ref, amount_cents, received_on,"
+    " due_on, status, approved_by_staff_id, approved_on, paid_on,"
+    " disputed_on, dispute_returned_on FROM supplier_invoices ORDER BY id",
+)
+EXPORT_QUERIES["purchase_orders"] = (
+    (
+        "id",
+        "supplier_id",
+        "contract_id",
+        "title",
+        "category",
+        "amount_cents",
+        "requested_by_staff_id",
+        "approved_by_staff_id",
+        "status",
+        "ordered_on",
+        "received_on",
+        "cancelled_on",
+    ),
+    "SELECT id, supplier_id, contract_id, title, category, amount_cents,"
+    " requested_by_staff_id, approved_by_staff_id, status, ordered_on,"
+    " received_on, cancelled_on FROM purchase_orders ORDER BY id",
+)

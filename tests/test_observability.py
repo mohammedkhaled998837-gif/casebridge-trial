@@ -203,7 +203,14 @@ def test_health_key_set_and_order_snapshot(clinic):
     keys = list(result)
     # Invented-target counters removed (safety triage, petty stale);
     # never-reconciled/never-succeeded facts counted instead: net -1.
-    assert len(keys) == 409
+    # database_permissions joined deliberately: health states where
+    # file access comes from (0o600 on POSIX, the user account on
+    # Windows) instead of only degrading. Net +1 since the snapshot.
+    assert "database_permissions" in result
+    # In its place in the expected list: after database_mode,
+    # before log_level, as the tenth key.
+    assert keys[8:11] == ["database_mode", "database_permissions", "log_level"]
+    assert len(keys) == 410
     # Emergency-light overdue counter removed: it judged by an
     # invented 30-day interval; never-tested stays as a fact.
     assert "emergency_lights_test_overdue" not in result
@@ -214,7 +221,7 @@ def test_health_key_set_and_order_snapshot(clinic):
     assert keys[:3] == ["status", "version", "schema_version"]
     assert keys[-1] == "problems"
     digest = hashlib.sha256("\n".join(keys).encode()).hexdigest()
-    assert digest == "6bf7b0f83ef54d2578410a7ace835e639daa2fe67e44e8ca90231a6b0ab27ce7"
+    assert digest == "e19ece268739891093c85ed3a41c9af392475ec29186957fd3c2a8b0cd2d27be"
 
 
 def test_health_without_setup_says_not_set_up_yet(tmp_path, capsys):

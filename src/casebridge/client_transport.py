@@ -26,18 +26,28 @@ VOUCHER_STATUSES = ("issued", "redeemed", "expired", "cancelled", "lost")
 RESOLUTIONS = ("redeemed", "expired", "cancelled", "lost")
 
 
-def _counts(conn: Conn, batch_id: int) -> Counts:
-    return helpers.group_counts(
-        conn,
-        "status",
-        "transport_vouchers WHERE batch_id = ?",
-        (batch_id,),
-        defaults=VOUCHER_STATUSES,
-    )
+def _counts(conn: Conn, batch_id: int, day: date) -> Counts:
+    """Voucher counts as they stood on ``day``.
+
+    A voucher issued after the day is not in that day's counts, and
+    one resolved after the day still reads issued then, so a later
+    redemption does not rewrite the earlier month.
+    """
+    rows = conn.execute(
+        "SELECT CASE WHEN resolved_on IS NOT NULL AND resolved_on > ?"
+        " THEN 'issued' ELSE status END AS presented, COUNT(*) AS n"
+        " FROM transport_vouchers WHERE batch_id = ? AND issued_on <= ?"
+        " GROUP BY presented",
+        (day.isoformat(), batch_id, day.isoformat()),
+    ).fetchall()
+    counts: Counts = dict.fromkeys(VOUCHER_STATUSES, 0)
+    for row in rows:
+        counts[str(row["presented"])] = int(row["n"])
+    return counts
 
 
 def _batch_flags(conn: Conn, batch: Record, day: date, batch_id: int) -> None:
-    counts = _counts(conn, batch_id)
+    counts = _counts(conn, batch_id, day)
     issued_total = sum(counts.values())
     batch["voucher_counts"] = counts
     batch["issued_total"] = issued_total
@@ -114,9 +124,10 @@ def close_batch(
         batch = batch_detail(conn, batch_id, as_of=day)
         if batch["status"] != "active":
             raise StateError(f"transport batch {batch_id} is {batch['status']}; cannot close")
-        if batch["outstanding"]:
+        outstanding_now = _counts(conn, batch_id, date.max)["issued"]
+        if outstanding_now:
             raise RuleError(
-                f"transport batch {batch['code']} still has {batch['outstanding']}"
+                f"transport batch {batch['code']} still has {outstanding_now}"
                 " outstanding voucher(s); resolve them first"
             )
         conn.execute(
@@ -135,6 +146,9 @@ def _voucher_flags(conn: Conn, voucher: Record, day: date, voucher_id: int) -> N
     voucher["issued_by_name"] = str(
         helpers.get_row(conn, "staff", helpers.row_int(voucher, "issued_by_staff_id"))["name"]
     )
+    if voucher["resolved_on"] and helpers.row_text(voucher, "resolved_on") > day.isoformat():
+        voucher["status"] = "issued"
+        voucher["resolved_on"] = None
     voucher["past_expiry"] = bool(
         voucher["status"] == "issued"
         and voucher["expires_on"]
@@ -171,7 +185,7 @@ def issue_voucher(
             raise StateError(f"transport batch {batch_id} is {batch['status']}; cannot issue")
         if batch["expired_batch"]:
             raise RuleError(f"transport batch {batch['code']} expired {batch['expires_on']}")
-        if batch["remaining"] < 1:
+        if sum(_counts(conn, batch_id, date.max).values()) >= helpers.row_int(batch, "quantity"):
             raise RuleError(f"transport batch {batch['code']} has no vouchers remaining")
         helpers.get_row(conn, "persons", person_id)
         if matter_id is not None:
@@ -267,21 +281,60 @@ def expire_vouchers(store: Store, actor: str, *, as_of: object = None) -> Record
         return helpers.report_dict(day, expired=len(expired))
 
 
-list_batches = listing.detail_lister(
-    "transport_batches|purchased_on, code|status:str? mode:str? as_of:object",
-    batch_detail,
-    ("choice:status;choice:mode;day", BATCH_STATUSES, MODES),
-)
+def list_batches(
+    store: Store, *, status: str | None = None, mode: str | None = None, as_of: object = None
+) -> list[Record]:
+    """Batches purchased by the as-of day, presented as of that day."""
+    day = validation.as_of_day(as_of)
+    clauses = ["purchased_on <= ?"]
+    params: list[object] = [day.isoformat()]
+    if status is not None:
+        clauses.append("status = ?")
+        params.append(validation.require_choice(status, "status", BATCH_STATUSES))
+    if mode is not None:
+        clauses.append("mode = ?")
+        params.append(validation.require_choice(mode, "mode", MODES))
+    rows = store.conn.execute(
+        "SELECT id FROM transport_batches WHERE "
+        + " AND ".join(clauses)
+        + " ORDER BY purchased_on, code",
+        params,
+    ).fetchall()
+    return [batch_detail(store.conn, int(row["id"]), as_of=day) for row in rows]
 
 
-list_vouchers = listing.detail_lister(
-    "transport_vouchers|issued_on, id|status:str? person_id:int? batch_id:int? as_of:object",
-    voucher_detail,
-    (
-        "choice:status;day;parent:person_id:persons;parent:batch_id:transport_batches",
-        VOUCHER_STATUSES,
-    ),
-)
+def list_vouchers(
+    store: Store,
+    *,
+    status: str | None = None,
+    person_id: int | None = None,
+    batch_id: int | None = None,
+    as_of: object = None,
+) -> list[Record]:
+    """Vouchers issued by the as-of day, in that day's status."""
+    day = validation.as_of_day(as_of)
+    if status is not None:
+        validation.require_choice(status, "status", VOUCHER_STATUSES)
+    clauses = ["issued_on <= ?"]
+    params: list[object] = [day.isoformat()]
+    if person_id is not None:
+        helpers.get_row(store.conn, "persons", person_id)
+        clauses.append("person_id = ?")
+        params.append(person_id)
+    if batch_id is not None:
+        helpers.get_row(store.conn, "transport_batches", batch_id)
+        clauses.append("batch_id = ?")
+        params.append(batch_id)
+    rows = store.conn.execute(
+        "SELECT id FROM transport_vouchers WHERE "
+        + " AND ".join(clauses)
+        + " ORDER BY issued_on, id",
+        params,
+    ).fetchall()
+    vouchers = [voucher_detail(store.conn, int(row["id"]), as_of=day) for row in rows]
+    if status is not None:
+        vouchers = [v for v in vouchers if v["status"] == status]
+    return vouchers
 
 
 def _transport_report_body(store: Store, day: date) -> Record:

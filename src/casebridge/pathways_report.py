@@ -8,10 +8,38 @@ from .pathways import list_pathways
 from .store import Store
 
 
+def _present_use_as_of(use: entries.Record, day: date) -> entries.Record:
+    """A use as it stood on ``day``.
+
+    A use completed or abandoned after the day was still in progress
+    on it, so its later outcome and deviation have not happened in
+    that day's report. A deviation recorded on a use that is still
+    open carries no day of its own, so it stays as recorded; no day
+    is invented for it.
+    """
+    presented = dict(use)
+    completed_on = presented.get("completed_on")
+    if completed_on and str(completed_on) > day.isoformat():
+        presented["status"] = "in_progress"
+        presented["completed_on"] = None
+        presented["outcome"] = ""
+        presented["deviation_reason"] = ""
+    return presented
+
+
 def _pathway_report_body(store: Store, day: date) -> entries.Record:
     conn = store.conn
     pathways = list_pathways(store)
-    uses = helpers.select_rows(conn, "pathway_uses ORDER BY id")
+    # Uses are dated (started_on, and completed_on for a completed or
+    # abandoned use), so the report stands on its day for them: a use
+    # started after the day is absent and one finished after the day
+    # was still in progress on it. Pathway status and partner steps
+    # carry no transition day, so they stay as recorded.
+    uses = [
+        _present_use_as_of(use, day)
+        for use in helpers.select_rows(conn, "pathway_uses ORDER BY id")
+        if str(use["started_on"]) <= day.isoformat()
+    ]
     active_issues = {str(p["issue_area"]) for p in pathways if p["status"] == "active"}
     uncovered = [issue for issue in validation.ISSUE_AREAS if issue not in active_issues]
     review_overdue = [

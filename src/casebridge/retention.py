@@ -229,7 +229,53 @@ def _item_flags(conn: entries.Conn, item: entries.Record, day: date, item_id: in
     item["entity_label"] = _entity_label(conn, item["record_type"], int(item["entity_id"]))
 
 
-item_detail = listing.detail_maker("retention_items", _item_flags, id_name="item_id")
+def _present_item_as_of(item: entries.Record, day: date) -> entries.Record:
+    """Stand a retention item as it stood on ``day``.
+
+    Archiving, destruction and legal-hold placement/release are dated
+    milestones: one dated after ``day`` had not happened yet in that
+    day's view, so a later disposition or hold never rewrites an
+    earlier report. A milestone with no recorded day (an old row)
+    keeps its current standing; no day is invented for it. Extending
+    ``retain_until`` and changing the policy action record no day, so
+    those two stay at their current values in every view.
+    """
+    presented = dict(item)
+    stamp = day.isoformat()
+    if presented.get("destroyed_on") and presented["destroyed_on"] > stamp:
+        presented["destroyed_on"] = None
+        presented["destruction_method"] = None
+        presented["approved_by"] = None
+        presented["status"] = (
+            "archived"
+            if presented.get("archived_on") and presented["archived_on"] <= stamp
+            else "retained"
+        )
+    if presented.get("archived_on") and presented["archived_on"] > stamp:
+        presented["archived_on"] = None
+        if presented["status"] == "archived":
+            presented["status"] = "retained"
+    placed_on = presented.get("hold_placed_on")
+    released_on = presented.get("hold_released_on")
+    if placed_on and placed_on > stamp:
+        presented["legal_hold"] = 0
+        presented["hold_reason"] = None
+        presented["hold_placed_by"] = None
+        presented["hold_placed_on"] = None
+        presented["hold_released_on"] = None
+    elif placed_on and released_on and released_on > stamp:
+        # Released only later: on ``day`` the hold was still on.
+        presented["legal_hold"] = 1
+        presented["hold_released_on"] = None
+    return presented
+
+
+def item_detail(conn: entries.Conn, item_id: int, *, as_of: object = None) -> entries.Record:
+    day = validation.as_of_day(as_of)
+    row = helpers.get_row(conn, "retention_items", item_id)
+    item = _present_item_as_of(helpers.row_dict(row), day)
+    _item_flags(conn, item, day, item_id)
+    return item
 
 
 def _entity_label(conn: entries.Conn, record_type: str, entity_id: int) -> entries.OptText:
@@ -243,18 +289,51 @@ def _entity_label(conn: entries.Conn, record_type: str, entity_id: int) -> entri
     return str(row["label"]) if row else None
 
 
-list_items = listing.detail_lister(
-    "retention_items|retain_until, id|status:str? record_type:str? due_before:object "
-    "legal_hold:bool? as_of:object",
-    item_detail,
-    (
-        "day;choice:status;choice:record_type;"
-        "clause_date:due_before:retain_until <= ?;"
-        "clause_bool:legal_hold:legal_hold = ?",
-        ("retained", "archived", "destroyed"),
-        validation.RETENTION_RECORD_TYPES,
-    ),
-)
+def list_items(
+    store: Store,
+    *,
+    status: str | None = None,
+    record_type: str | None = None,
+    due_before: object = None,
+    legal_hold: bool | None = None,
+    as_of: object = None,
+) -> list[entries.Record]:
+    """Retention items as they stood on the as-of day.
+
+    An item whose retention clock had not started yet on that day is
+    not in that day's list, and the status and legal-hold filters
+    judge the presented standing, not today's.
+    """
+    day = validation.as_of_day(as_of)
+    if status is not None:
+        status = validation.require_choice(status, "status", ("retained", "archived", "destroyed"))
+    if record_type is not None:
+        record_type = validation.require_choice(
+            record_type, "record_type", validation.RETENTION_RECORD_TYPES
+        )
+    due_stamp = (
+        validation.parse_date(due_before, "due_before").isoformat()
+        if due_before is not None
+        else None
+    )
+    rows = store.conn.execute(
+        "SELECT * FROM retention_items WHERE trigger_on <= ? ORDER BY retain_until, id",
+        (day.isoformat(),),
+    ).fetchall()
+    items: list[entries.Record] = []
+    for row in rows:
+        item = _present_item_as_of(helpers.row_dict(row), day)
+        _item_flags(store.conn, item, day, int(item["id"]))
+        if status is not None and item["status"] != status:
+            continue
+        if record_type is not None and item["record_type"] != record_type:
+            continue
+        if due_stamp is not None and item["retain_until"] > due_stamp:
+            continue
+        if legal_hold is not None and item["legal_hold"] is not legal_hold:
+            continue
+        items.append(item)
+    return items
 
 
 def get_item(store: Store, item_id: int, *, as_of: object = None) -> entries.Record:

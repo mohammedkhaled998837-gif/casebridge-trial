@@ -117,13 +117,17 @@ MIGRATIONS: dict[int, list[str]] = {
     # total to zero, because the voided flag alone carried no
     # month. Old voided rows keep NULL and stay out of totals.
     47: [
-        "CREATE TABLE disbursement_movements ("
+        # IF NOT EXISTS, like clinic_currency at v46: a database
+        # can already carry this table while still marked below
+        # 47 (created by a newer build, then rewound), and the
+        # upgrade must keep its rows, not fail on the name.
+        "CREATE TABLE IF NOT EXISTS disbursement_movements ("
         "id INTEGER PRIMARY KEY, "
         "disbursement_id INTEGER NOT NULL REFERENCES matter_disbursements(id), "
         "kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, "
         "moved_on TEXT NOT NULL, created_at TEXT NOT NULL, "
         "updated_at TEXT NOT NULL)",
-        "CREATE INDEX idx_disbursement_movements "
+        "CREATE INDEX IF NOT EXISTS idx_disbursement_movements "
         "ON disbursement_movements(disbursement_id, moved_on, id)",
         "ALTER TABLE grant_expenses ADD COLUMN voided_on TEXT",
     ],

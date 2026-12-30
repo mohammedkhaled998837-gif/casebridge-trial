@@ -10,7 +10,7 @@ and which supervisors carry how many supervisees. Operations only.
 
 from datetime import date, timedelta
 
-from . import helpers, listing, validation
+from . import helpers, validation
 from .audit_tail import audit_row
 from .entries import Record
 from .errors import RuleError, StateError
@@ -133,12 +133,37 @@ def transition_arrangement(
         )
 
 
-list_arrangements = listing.row_lister(
-    "supervision_arrangements a JOIN staff se ON se.id = a.supervisee_staff_id JOIN staff "
-    "su ON su.id = a.supervisor_staff_id|a.id|status:object",
-    "a.*, se.name AS supervisee_name, su.name AS supervisor_name",
-    ("choice:a.status:status", ARRANGEMENT_STATUSES),
-)
+def _present_arrangement_as_of(entry: Record, day: date) -> Record | None:
+    """The arrangement as it stood on ``day``, or None if not started.
+
+    Ending is dated (``ends_on``), so an arrangement ended after the
+    day was still running on it and its end is hidden. Pausing and
+    resuming carry no day, so a currently paused arrangement stays
+    paused in every report rather than inventing a pause day.
+    """
+    if str(entry["starts_on"]) > day.isoformat():
+        return None
+    presented = dict(entry)
+    if presented["ends_on"] and str(presented["ends_on"]) > day.isoformat():
+        presented["status"] = "active"
+        presented["ends_on"] = None
+    return presented
+
+
+def list_arrangements(store: Store, *, status: object = None) -> list[Record]:
+    wanted = (
+        validation.require_choice(status, "status", ARRANGEMENT_STATUSES)
+        if status is not None
+        else None
+    )
+    rows = helpers.query_dicts(
+        store.conn,
+        "SELECT a.*, se.name AS supervisee_name, su.name AS supervisor_name"
+        " FROM supervision_arrangements a"
+        " JOIN staff se ON se.id = a.supervisee_staff_id"
+        " JOIN staff su ON su.id = a.supervisor_staff_id ORDER BY a.id",
+    )
+    return [row for row in rows if wanted is None or row["status"] == wanted]
 
 
 def schedule_session(
@@ -247,11 +272,23 @@ def transition_session(
         )
 
 
-list_sessions = listing.row_lister(
-    "supervision_sessions|scheduled_on, id|arrangement_id:object status:object",
-    "*",
-    ("eq:arrangement_id;choice:status", SESSION_STATUSES),
-)
+def list_sessions(
+    store: Store, *, arrangement_id: object = None, status: object = None
+) -> list[Record]:
+    wanted = (
+        validation.require_choice(status, "status", SESSION_STATUSES)
+        if status is not None
+        else None
+    )
+    rows = helpers.query_dicts(
+        store.conn, "SELECT * FROM supervision_sessions ORDER BY scheduled_on, id"
+    )
+    return [
+        row
+        for row in rows
+        if (arrangement_id is None or row["arrangement_id"] == arrangement_id)
+        and (wanted is None or row["status"] == wanted)
+    ]
 
 
 def add_action(
@@ -338,25 +375,62 @@ def _derive_action(entry: Record, day: date) -> None:
     )
 
 
-list_actions = listing.row_lister(
-    "supervision_actions|due_on IS NULL, due_on, id|status:object as_of:object",
-    "*",
-    ("day;choice:status", ACTION_STATUSES),
-    derive=_derive_action,
-)
+def _present_action_as_of(entry: Record, day: date) -> Record | None:
+    """The action as it stood on ``day``, or None if not yet raised.
+
+    An action is raised from a held session, so one whose session was
+    held after the day did not exist on it. Completion and dropping
+    are dated (``completed_on``): one finished after the day was
+    still open on it, with its later evidence hidden. Deferring
+    carries no day, so a deferred action stays deferred rather than
+    inventing a deferral day.
+    """
+    if not entry["session_held_on"] or str(entry["session_held_on"]) > day.isoformat():
+        return None
+    presented = {key: value for key, value in entry.items() if key != "session_held_on"}
+    if presented["completed_on"] and str(presented["completed_on"]) > day.isoformat():
+        presented["status"] = "open"
+        presented["completed_on"] = None
+        presented["evidence"] = ""
+    _derive_action(presented, day)
+    return presented
+
+
+def list_actions(store: Store, *, status: object = None, as_of: object = None) -> list[Record]:
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    wanted = (
+        validation.require_choice(status, "status", ACTION_STATUSES) if status is not None else None
+    )
+    rows = helpers.query_dicts(
+        store.conn,
+        "SELECT a.*, s.held_on AS session_held_on FROM supervision_actions a"
+        " JOIN supervision_sessions s ON s.id = a.session_id"
+        " ORDER BY a.due_on IS NULL, a.due_on, a.id",
+    )
+    presented = []
+    for row in rows:
+        entry = _present_action_as_of(row, day)
+        if entry is not None and (wanted is None or entry["status"] == wanted):
+            presented.append(entry)
+    return presented
 
 
 def _supervision_report_body(store: Store, day: date) -> Record:
     conn = store.conn
-    arrangements = list_arrangements(store, status="active")
+    arrangements = [
+        presented
+        for row in list_arrangements(store)
+        if (presented := _present_arrangement_as_of(row, day)) is not None
+        and presented["status"] == "active"
+    ]
     entries = []
     overdue = []
     for arrangement in arrangements:
         last = helpers.must_row(
             conn,
             "SELECT MAX(held_on) AS last_held, COUNT(*) AS held FROM supervision_sessions"
-            " WHERE arrangement_id = ? AND status = 'held'",
-            (arrangement["id"],),
+            " WHERE arrangement_id = ? AND status = 'held' AND held_on <= ?",
+            (arrangement["id"], day.isoformat()),
         )
         last_held = last["last_held"]
         base = date.fromisoformat(str(last_held or arrangement["starts_on"]))
@@ -364,8 +438,9 @@ def _supervision_report_body(store: Store, day: date) -> Record:
         next_scheduled = helpers.must_row(
             conn,
             "SELECT MIN(scheduled_on) AS nxt FROM supervision_sessions"
-            " WHERE arrangement_id = ? AND status = 'scheduled' AND scheduled_on >= ?",
-            (arrangement["id"], day.isoformat()),
+            " WHERE arrangement_id = ? AND scheduled_on >= ?"
+            " AND (status = 'scheduled' OR (status = 'held' AND held_on > ?))",
+            (arrangement["id"], day.isoformat(), day.isoformat()),
         )["nxt"]
         entry = {
             **arrangement,
@@ -379,27 +454,44 @@ def _supervision_report_body(store: Store, day: date) -> Record:
         entries.append(entry)
         if entry["overdue"]:
             overdue.append(entry)
+    # Supervised on the day means an arrangement that had started by
+    # then and had not ended by then; a paused arrangement does not
+    # count, and an ended one with no recorded end day stays ended.
     unsupervised = helpers.query_dicts(
         conn,
         "SELECT s.id, s.name, s.role FROM staff s WHERE s.active = 1"
         " AND s.role IN ('attorney', 'paralegal', 'intake_worker')"
         " AND NOT EXISTS (SELECT 1 FROM supervision_arrangements a"
-        " WHERE a.supervisee_staff_id = s.id AND a.status = 'active')"
+        " WHERE a.supervisee_staff_id = s.id AND a.starts_on <= ?"
+        " AND (a.ends_on IS NULL OR a.ends_on > ?)"
+        " AND a.status != 'paused'"
+        " AND NOT (a.status = 'ended' AND a.ends_on IS NULL))"
         " ORDER BY s.id",
+        (day.isoformat(), day.isoformat()),
     )
-    supervisor_load = helpers.query_dicts(
-        conn,
-        "SELECT su.id AS supervisor_staff_id, su.name AS supervisor_name,"
-        " COUNT(*) AS supervisees FROM supervision_arrangements a"
-        " JOIN staff su ON su.id = a.supervisor_staff_id"
-        " WHERE a.status = 'active' GROUP BY su.id, su.name ORDER BY supervisees DESC",
+    load_by_supervisor: dict[int, Record] = {}
+    for arrangement in arrangements:
+        supervisor_id = int(arrangement["supervisor_staff_id"])
+        load = load_by_supervisor.setdefault(
+            supervisor_id,
+            {
+                "supervisor_staff_id": supervisor_id,
+                "supervisor_name": arrangement["supervisor_name"],
+                "supervisees": 0,
+            },
+        )
+        load["supervisees"] = int(load["supervisees"]) + 1
+    supervisor_load = sorted(
+        load_by_supervisor.values(),
+        key=lambda load: (-int(load["supervisees"]), int(load["supervisor_staff_id"])),
     )
     actions = list_actions(store, as_of=day)
     held = conn.execute(
         "SELECT COUNT(*) AS n, COALESCE(SUM(duration_minutes), 0) AS minutes,"
         " COALESCE(SUM(matters_reviewed), 0) AS matters,"
         " COALESCE(SUM(wellbeing_discussed), 0) AS wellbeing"
-        " FROM supervision_sessions WHERE status = 'held'"
+        " FROM supervision_sessions WHERE status = 'held' AND held_on <= ?",
+        (day.isoformat(),),
     ).fetchone()
     return {
         "as_of": day.isoformat(),
@@ -420,4 +512,6 @@ def _supervision_report_body(store: Store, day: date) -> Record:
     }
 
 
-supervision_report = listing.report_maker(_supervision_report_body)
+def supervision_report(store: Store, *, as_of: object = None) -> Record:
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    return _supervision_report_body(store, day)

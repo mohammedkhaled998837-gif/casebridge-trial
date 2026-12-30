@@ -11,11 +11,24 @@ from .store import Store
 APPROVER_ROLES = validation.LEAD_ROLES
 
 
-list_cases = listing.detail_lister(
-    "onboarding_cases|probation_ends_on, id|status:str? as_of:object",
-    case_detail,
-    (("choice", "status", "status", CASE_STATUSES), ("day", "as_of")),
-)
+def list_cases(store: Store, *, status: str | None = None, as_of: object = None) -> list[Record]:
+    """Cases started by the as-of day, in that day's status.
+
+    The status filter matches the status the case had on the day,
+    so a case completed in April still lists as open in March;
+    a case started after the day is not in the list at all.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", CASE_STATUSES)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    rows = store.conn.execute(
+        "SELECT id FROM onboarding_cases WHERE start_on <= ? ORDER BY probation_ends_on, id",
+        (day.isoformat(),),
+    ).fetchall()
+    cases = [case_detail(store.conn, int(row["id"]), as_of=day) for row in rows]
+    if status is not None:
+        cases = [case for case in cases if case["status"] == status]
+    return cases
 
 
 def _onboarding_report_body(store: Store, day: date) -> Record:

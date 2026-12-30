@@ -78,11 +78,14 @@ def test_future_it_access_steps_refused_by_name(clinic):
     assert len(grants) == 1 and grants[0]["status"] == "active"
     assert it_access.list_systems(store)[0]["status"] == "active"
 
+    reviewer = intakes.add_staff(
+        store, ACTOR, name="Rae Kim", role="paralegal", languages="en", capacity=20
+    )
     review = it_access.create_review(
         store,
         ACTOR,
         system_id=system["id"],
-        reviewer_staff_id=clinic["supervisor"]["id"],
+        reviewer_staff_id=reviewer["id"],
         due_on=(today + timedelta(days=14)).isoformat(),
     )
     item_id = review["items"][0]["id"]

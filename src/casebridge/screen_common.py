@@ -87,15 +87,16 @@ def _clinic_currency(screen: Any) -> str:
 def _clinic_timezone(screen: Any) -> str:
     """Clinic timezone from choices; "" until choices are entered.
 
-    Any failure to read choices (not entered yet, unreadable file,
-    or a zone the installed tzdata cannot resolve) means no clinic
-    zone is known: callers fall back to the device date / UTC
-    instead of the page crashing. The choices page itself still
-    reports the underlying problem by name.
+    Choices not entered yet or unreadable (a named CasebridgeError
+    from load_user_choices) means no clinic zone is known: callers
+    fall back to the device date / UTC instead of the page
+    crashing. The choices page itself still reports the underlying
+    problem by name. An unexpected error is a bug, not "not set
+    yet", so it is not swallowed here.
     """
     try:
         return str(screen.choices().clinic_timezone or "")
-    except Exception:  # choices unavailable: no zone known yet
+    except CasebridgeError:  # choices unavailable: no zone known yet
         return ""
 
 

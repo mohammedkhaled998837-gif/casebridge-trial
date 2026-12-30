@@ -10,7 +10,10 @@ certificates) so every original can be returned and accounted for;
 descriptions and storage locations never export as a CSV register.
 
 Declared once via table_spec: schema DDL, CSV register columns and
-transfer columns derive from TABLES below.
+transfer columns derive from TABLES below. The petty void day
+(voided_on) is not declared here: it arrived at v48 as an ALTER, so
+this v18 step stays as it was; its register and transfer columns are
+declared explicitly beside those derivations.
 """
 
 from .table_spec import Table, parse_tables
@@ -23,7 +26,7 @@ petty_floats
   index idx_petty_floats(status, custodian_staff_id)
 petty_transactions private=description,receipt_ref,void_reason,note
   float_id>@petty_floats kind=spend category=other amount_cents#0 occurred_on! staff_id>@staff?
-    description= receipt_ref= status=recorded void_reason= voided_on note=
+    description= receipt_ref= status=recorded void_reason= note=
   index idx_petty_transactions(float_id, occurred_on)
 petty_reconciliations private=resolution_note,note
   float_id>@petty_floats counted_on! counted_cents#0 expected_cents#0 variance_cents#0

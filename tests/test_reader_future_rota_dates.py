@@ -49,7 +49,9 @@ def _period_with_shifts(clinic):
         for offset in (2, 1)
     ]
     assert [shift["duration_minutes"] for shift in shifts] == [480, 480]
-    assert period["gap_days"] == 0
+    # Gap days are read after the shifts exist: the period as
+    # created, before any shift, correctly had both days uncovered.
+    assert rota.list_periods(store)[0]["gap_days"] == 0
     return period, shifts
 
 

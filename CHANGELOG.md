@@ -2,6 +2,100 @@
 
 ## Unreleased
 
+- A past-day retention report now stands on that day: an item whose
+  retention clock started after the day is not in it, and archiving,
+  destruction and legal-hold placement or release after the day
+  have not happened in it, so April disposition no longer rewrites
+  March's retained, held and destroyed figures.
+
+- A past-day partnership report now stands on that day: an MOU
+  signed after the day reads as a draft on it, and a commitment
+  completed after the day was still open on it, so April signing
+  and completion no longer rewrite March's status, review and
+  overdue-commitment figures.
+- A past-day supervision report now stands on that day: an
+  arrangement started after the day is absent and one ended after
+  it was still running, sessions held after it do not count in its
+  totals, and an action completed after it was still open and
+  overdue on it. April supervision no longer rewrites March's
+  report.
+- Upgrading an old database no longer fails when the dated
+  disbursement-movements table already exists below schema 47:
+  the step tolerates the existing table and keeps its rows. The
+  v13 and v15 migration steps also create their tables exactly
+  as they did then again: the donation refund day arrives only
+  at schema 45, the payment-reversal day only at schema 46, and
+  the supplier-invoice approval/dispute days and purchase-order
+  cancellation day only at schema 50, so databases upgraded from
+  v43 or v46 and a fresh database end with the same columns in
+  the same order on every table, with their data intact.
+  Register and transfer columns for those fields are unchanged.
+- The today screen no longer swallows an unexpected error while
+  reading the clinic choices: choices not entered yet still fall
+  back to the device date, but a bug surfaces as itself instead
+  of looking like "not set yet".
+
+- A past-day pathways report now keeps that day's uses: a use
+  started after the day is absent, and one completed or abandoned
+  after the day reads in progress on it, with its later outcome
+  and deviation hidden. April completions no longer rewrite
+  March's uses, mean days or deviation count.
+
+- The v15 and v18 migration steps create their tables exactly as
+  they did then again: the petty void day (`voided_on`) arrives
+  only at schema 48 and the decision-reversal columns only at
+  schema 49, so a database upgraded from v46 and a fresh database
+  end with the same columns in the same order on every table.
+  Register and transfer columns for those fields are unchanged.
+
+- A past-day data-protection report now stands on that day: a
+  request or breach recorded after the day is not in it, and
+  identity verification, request completion, breach containment,
+  notification, closure and action completion after the day have
+  not happened in it, so April handling no longer rewrites
+  March's open, overdue and median figures.
+
+- A past-day complaints report now stands on that day: a complaint
+  received after the day is not in it, and acknowledgement,
+  response, closure and learning-action completion after the day
+  have not happened in it, so April handling no longer rewrites
+  March's open, overdue, outcome and median figures.
+
+- A past-day appraisals report now keeps that day's standing: a
+  review held after the day reads scheduled or in self-review on
+  that day with no rating or summary yet, and a cycle whose period
+  starts after the day is absent. An April review no longer
+  rewrites March's report.
+
+- Intake received-date refusal now asks the same one today() as
+  every other future-date refusal: while today() is the real day
+  the clinic's own day is the limit, ahead of or behind the
+  device, and a pinned today() decides for intakes too.
+
+- A past-day onboarding report now keeps that day's cases: a case
+  started after the day is absent, and a task completed, a review
+  held, or a case completed or withdrawn after the day reads open
+  again on that day, with its later detail hidden. April
+  completions no longer rewrite March's report.
+
+- A past-day Gift Aid report now keeps that day's money: a claim
+  submitted or paid after the day presents as the draft or
+  submitted claim it was then, with nothing paid, and a gift
+  refunded after the day still counts as unclaimed on that day.
+  An April payment no longer rewrites March's report.
+
+- Migration v4 creates `grant_expenses` exactly as it did then
+  again: the void day (`voided_on`) arrives only at schema 47,
+  so a fresh database and one upgraded from v4 end with the same
+  column order. Health keeps its `database_permissions` line
+  stating where file access comes from.
+
+- Correcting only a person's name no longer wipes the eligibility
+  band recorded at screening: the band stands as judged under that
+  day's limit and borderline percent, and the conflict check the
+  name feeds is rechecked in place. Correcting household size or
+  income still invalidates the screening.
+
 - A supplier invoice disputed in a later month no longer rewrites
   the closed month it was approved in: approval, dispute and
   return-from-dispute days are recorded (schema 50, with the day
@@ -33,6 +127,12 @@
   report with its band and overdue review, and a mitigation action
   completed later still reads open and overdue then, so a later
   closure no longer rewrites the earlier month.
+
+- Client transport batches, vouchers and the transport report as
+  of a past day now keep that day's stock: a batch bought or a
+  voucher issued later is not in the earlier day, and a voucher
+  redeemed later still reads outstanding then, so a later
+  redemption no longer rewrites the earlier month.
 
 - A safeguarding external referral or closure dated before the
   concern was reported is now refused naming the field, as is a

@@ -4,7 +4,11 @@ Operations only. Absence records coordinate cover for clinic work and
 store no medical detail. The correspondence log tracks handling of
 items, not their legal substance. The policy register is document
 control for the clinic's own procedures. Procurement records supplier
-contracts, purchase orders and invoices in integer cents."""
+contracts, purchase orders and invoices in integer cents. The
+supplier-invoice approval/dispute days and the purchase-order
+cancellation day are not declared here: they arrived at v50 as
+ALTERs, so this v13 step stays as it was; their register and
+transfer columns are declared explicitly beside those derivations."""
 
 from .table_spec import Table, migrations, parse_tables
 
@@ -44,12 +48,12 @@ supplier_contracts
 purchase_orders
   supplier_id>@suppliers contract_id>@supplier_contracts? title! category=other amount_cents#
     requested_by_staff_id>@staff approved_by_staff_id>@staff? status=draft ordered_on received_on
-    cancelled_on note=
+    note=
   index idx_purchase_orders(supplier_id, status)
 supplier_invoices private=variance_note,dispute_note
   purchase_order_id>@purchase_orders invoice_ref! amount_cents# received_on! due_on!
-    status=received approved_by_staff_id>@staff? approved_on paid_on disputed_on
-    dispute_returned_on variance_note= dispute_note=
+    status=received approved_by_staff_id>@staff? paid_on
+    variance_note= dispute_note=
   index idx_supplier_invoices(status, due_on)
 """
 )

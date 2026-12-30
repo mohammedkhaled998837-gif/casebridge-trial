@@ -54,6 +54,24 @@ def appraisal_detail(conn: helpers.Conn, appraisal_id: int) -> helpers.Record:
     return appraisal
 
 
+def _present_appraisal_as_of(appraisal: helpers.Record, day: date) -> None:
+    """Show the appraisal as it stood on ``day``, not as it stands now.
+
+    A review held after the day had not happened then, so its rating
+    and summary were not recorded yet and the appraisal was still
+    scheduled or in self-review. Completion and cancellation carry
+    no recorded day, so a completed appraisal whose review was held
+    by the day keeps its status; no day is invented for either.
+    """
+    if appraisal["self_review_on"] and str(appraisal["self_review_on"]) > day.isoformat():
+        appraisal["self_review_on"] = None
+    if appraisal["held_on"] and str(appraisal["held_on"]) > day.isoformat():
+        appraisal["status"] = "self_review" if appraisal["self_review_on"] else "scheduled"
+        appraisal["held_on"] = None
+        appraisal["overall_rating"] = None
+        appraisal["summary"] = ""
+
+
 def _cycle_flags(conn: helpers.Conn, cycle: helpers.Record, day: date, cycle_id: int) -> None:
     appraisals = [
         appraisal_detail(conn, helpers.row_int(r, "id"))
@@ -61,6 +79,8 @@ def _cycle_flags(conn: helpers.Conn, cycle: helpers.Record, day: date, cycle_id:
             "SELECT id FROM appraisals WHERE cycle_id = ? ORDER BY id", (cycle_id,)
         ).fetchall()
     ]
+    for appraisal in appraisals:
+        _present_appraisal_as_of(appraisal, day)
     cycle.update(
         appraisals=appraisals,
         appraisal_count=len(appraisals),

@@ -9,7 +9,12 @@ records systems, licence seats and who holds access; passwords and
 secrets are never stored.
 
 Declared once via table_spec: schema DDL, CSV register columns and
-transfer columns derive from TABLES below.
+transfer columns derive from TABLES below. The refund day
+(refunded_on, v45), the payment-reversal day (payment_reversed_on,
+v46) and the decision-reversal columns (decision_reversed_on,
+reversed_decision, v49) are not declared here: they arrived as
+later ALTERs, so this v15 step stays as it was; their register and
+transfer columns are declared explicitly beside those derivations.
 """
 
 from .table_spec import Table, parse_tables
@@ -26,7 +31,7 @@ donors private=name,contact,note
 donations private=refund_reason,note
   donor_id>@donors? appeal_id>@fundraising_appeals? pledge_id>@donation_pledges? reference=
     amount_cents# received_on! method=bank_transfer restriction=unrestricted gift_aid_declared#0
-    status=received thanked_on refunded_on refund_reason= note=
+    status=received thanked_on refund_reason= note=
   index idx_donations(status, received_on)
   index idx_donations_appeal(appeal_id, status)
   index idx_donations_donor(donor_id, received_on)
@@ -46,14 +51,14 @@ time_entries
 matter_disbursements private=description,payee,decision_note,note
   matter_id>@matters category=other description! payee= amount_cents# incurred_on!
     requested_by_staff_id>@staff status=requested approved_by_staff_id>@staff? decided_on
-    decision_note= paid_on payment_reversed_on decision_reversed_on reversed_decision
+    decision_note= paid_on
     recovered_cents#0 recovery_due_on note=
   index idx_disbursements(status, incurred_on)
   index idx_disbursements_matter(matter_id, status)
 client_expense_claims private=description,receipt_ref,decision_note,note
   person_id>@persons matter_id>@matters? category=travel description! amount_cents# expense_on!
     receipt_ref= status=submitted decided_by_staff_id>@staff? decided_on decision_note= paid_on
-    payment_reversed_on decision_reversed_on reversed_decision note=
+    note=
   index idx_expense_claims(status, expense_on)
 it_systems private=name_key,note
   name! name_key!u vendor= category=other owner_staff_id>@staff? criticality=standard

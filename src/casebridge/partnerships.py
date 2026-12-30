@@ -226,19 +226,45 @@ list_protocols = listing.row_lister(
 )
 
 
+def _present_mou_as_of(mou: entries.Record, day: date) -> entries.Record:
+    """The MOU as it stood on ``day``, from its dated milestones.
+
+    Signing is dated, so an MOU signed after the day was still a
+    draft on it. Activation, expiry and termination carry no
+    recorded day, so those statuses stand as recorded rather than
+    inventing a day for them.
+    """
+    presented = dict(mou)
+    signed_on = mou["signed_on"]
+    if signed_on and str(signed_on) > day.isoformat():
+        presented["status"] = "draft"
+        presented["signed_on"] = None
+    return presented
+
+
+def _commitment_status_as_of(commitment: entries.Record, day: date) -> str:
+    completed_on = commitment["completed_on"]
+    if completed_on and str(completed_on) > day.isoformat():
+        return "open"
+    return str(commitment["status"])
+
+
 def _partnership_report_body(store: Store, day: date) -> entries.Record:
     mous = list_mous(store)
     rows = []
-    for mou in mous:
-        by_status = helpers.group_counts(
-            store.conn, "status", "mou_commitments WHERE mou_id = ?", (mou["id"],)
+    for raw_mou in mous:
+        mou = _present_mou_as_of(raw_mou, day)
+        commitments = helpers.select_rows(
+            store.conn, "mou_commitments WHERE mou_id = ? ORDER BY id", (mou["id"],)
         )
-        overdue = helpers.row_count(
-            store.conn,
-            "mou_commitments WHERE mou_id = ? AND status = 'open'"
-            " AND due_on IS NOT NULL AND due_on < ?",
-            (mou["id"], day.isoformat()),
-        )
+        by_status: dict[str, int] = {}
+        overdue = 0
+        for commitment in commitments:
+            status = _commitment_status_as_of(commitment, day)
+            by_status[status] = by_status.get(status, 0) + 1
+            due_on = commitment["due_on"]
+            if status == "open" and due_on and str(due_on) < day.isoformat():
+                overdue += 1
         protocols = list_protocols(store, mou_id=int(mou["id"]))
         rows.append(
             {

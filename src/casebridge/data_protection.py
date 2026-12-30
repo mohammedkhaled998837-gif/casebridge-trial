@@ -27,7 +27,31 @@ BREACH_STATUSES = ("reported", "contained", "investigating", "notified", "closed
 ACTION_STATUSES = validation.OPEN_DONE_DROPPED
 
 
+def _present_request_as_of(record: Record, day: date) -> None:
+    """Stand a request on ``day``: later milestones have not happened.
+
+    Identity verification and the terminal day are dated, so a
+    verification or completion after ``day`` is hidden and the
+    request reads open again. The identity-pending step and a
+    deadline extension carry no day of their own, so they stand
+    as recorded rather than inventing one.
+    """
+    verified = record["identity_verified_on"]
+    if verified and date.fromisoformat(str(verified)) > day:
+        record["identity_verified_on"] = None
+        record["identity_method"] = ""
+        verified = None
+        if record["status"] == "in_progress":
+            record["status"] = "received"
+    completed = record["completed_on"]
+    if completed and date.fromisoformat(str(completed)) > day:
+        record["completed_on"] = None
+        record["outcome_note"] = ""
+        record["status"] = "in_progress" if verified else "received"
+
+
 def _request_flags(conn: Conn, record: Record, day: date, request_id: int) -> None:
+    _present_request_as_of(record, day)
     due = date.fromisoformat(str(record["due_on"]))
     record["open"] = record["status"] in OPEN_REQUEST_STATUSES
     record["overdue"] = bool(record["open"] and due < day)
@@ -296,11 +320,35 @@ def transition_request(
         return result
 
 
-list_requests = listing.detail_lister(
-    "data_requests|due_on, id|status:str? kind:str? assigned_staff_id:int? as_of:object",
-    request_detail,
-    ("day;choice:status;choice:kind;eq:assigned_staff_id", REQUEST_STATUSES, REQUEST_KINDS),
-)
+def list_requests(
+    store: Store,
+    *,
+    status: str | None = None,
+    kind: str | None = None,
+    assigned_staff_id: int | None = None,
+    as_of: object = None,
+) -> list[Record]:
+    """Requests received by the as-of day, presented on that day.
+
+    The status filter judges the presented status, so a request
+    completed after the day still lists as open on that day.
+    """
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    if status is not None:
+        validation.require_choice(status, "status", REQUEST_STATUSES)
+    if kind is not None:
+        validation.require_choice(kind, "kind", REQUEST_KINDS)
+    rows = helpers.select_rows(
+        store.conn, "data_requests WHERE received_on <= ? ORDER BY due_on, id", (day.isoformat(),)
+    )
+    listed = [request_detail(store.conn, int(row["id"]), as_of=day) for row in rows]
+    return [
+        record
+        for record in listed
+        if (status is None or record["status"] == status)
+        and (kind is None or record["kind"] == kind)
+        and (assigned_staff_id is None or record["assigned_staff_id"] == assigned_staff_id)
+    ]
 
 
 from .data_breaches import (  # noqa: E402

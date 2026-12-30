@@ -17,7 +17,7 @@ from casebridge.errors import ValidationError
 from tests.conftest import ACTOR
 
 
-def test_petty_void_keeps_earlier_month(clinic):
+def test_petty_void_future_day_refused_and_keeps_earlier_month(clinic):
     store = clinic["store"]
     petty = petty_cash.add_float(
         store,

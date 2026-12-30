@@ -106,16 +106,7 @@ def handle_audit_choices(
     if path == "/choices":
         import json
 
-        fields = (
-            "eligibility_base_cents",
-            "eligibility_per_person_cents",
-            "eligibility_borderline_percent",
-            "staff_capacity",
-            "receipt_threshold_cents",
-            "supervisor_threshold_cents",
-            "small_cell_threshold",
-            "attention_within_days",
-        )
+        fields = settings.CHOICE_FIELDS
         shown = form.get("choices_version", "")
         if shown and shown != screen._choices_version():
             raise CasebridgeError(
@@ -128,7 +119,7 @@ def handle_audit_choices(
         except (OSError, ValueError):
             pass
         currency = (
-            (form.get("clinic_currency") or "").strip().upper()
+            settings.normalise_currency(form.get("clinic_currency") or "")
             or clinic_currency.saved_currency(screen.store.conn)
             or str(before.get("clinic_currency") or "").upper()
         )

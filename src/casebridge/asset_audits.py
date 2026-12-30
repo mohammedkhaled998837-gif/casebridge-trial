@@ -11,9 +11,7 @@ ASSET_STATUSES = ("in_stock", "assigned", "in_repair", "lost", "disposed")
 AUDIT_STATUSES = validation.COMPLETION_STATUSES
 
 
-def audit_detail(conn: entries.Conn, audit_id: int, *, as_of: date | None = None) -> entries.Record:
-    record = helpers.fetch_dict(conn, "asset_audits", audit_id)
-    day = as_of or date.today()
+def _audit_flags(conn: entries.Conn, record: entries.Record, day: date, audit_id: int) -> None:
     items = helpers.rows_dict(
         conn.execute(
             "SELECT i.*, a.tag AS asset_tag, a.name AS asset_name, a.status AS asset_status"
@@ -27,7 +25,9 @@ def audit_detail(conn: entries.Conn, audit_id: int, *, as_of: date | None = None
     record["checked_count"] = helpers.count(items, "result!=pending")
     record["discrepancies"] = helpers.select(items, "result=missing|damaged")
     record["overdue"] = record["status"] == "open" and helpers.row_date(record, "due_on") < day
-    return record
+
+
+audit_detail = listing.detail_maker("asset_audits", _audit_flags, id_name="audit_id")
 
 
 def create_audit(

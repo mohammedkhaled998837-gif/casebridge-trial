@@ -386,6 +386,7 @@ back out (`0600`).
 | Variable | Meaning |
 |---|---|
 | `CASEBRIDGE_LOG_LEVEL` | Structured log level (`DEBUG`/`INFO`/`WARNING`/`ERROR`) |
+| `CASEBRIDGE_COUNTRY` | Your country, named by you; required for `health` and premises limits, no default is assumed (`--country` overrides it) |
 | `CASEBRIDGE_SENTRY_DSN` | Optional Sentry DSN (needs `casebridge[sentry]`); unset disables error tracking |
 
 ## Architecture
@@ -401,9 +402,13 @@ thin CLI with no domain rules. Details in `docs/architecture.md`.
 
 A non-root container image with a healthcheck is provided:
 
+`CASEBRIDGE_COUNTRY` must be set to your country (health refuses to
+assume a default country; without it compose stops with that message
+and the healthcheck reports it instead of staying unhealthy silently):
+
 ```bash
 docker compose build
-docker compose run --rm casebridge --actor "Ana Ruiz" report-summary
+CASEBRIDGE_COUNTRY="United Kingdom" docker compose run --rm casebridge --actor "Ana Ruiz" report-summary
 ```
 
 The database persists on the `casebridge-data` volume. Releases are
@@ -421,7 +426,7 @@ python -m pytest --cov=casebridge --cov-fail-under=91
 ruff check src tests
 ruff format --check src tests
 mypy
-python scripts/check_duplication.py --max-percent 24.5
+python scripts/check_duplication.py --max-percent 23.6
 pip-audit -r requirements-dev.txt
 ```
 

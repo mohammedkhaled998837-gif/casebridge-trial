@@ -307,6 +307,6 @@ def test_translation_archive_cli_flow(tmp_path, capsys):
 
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     assert health["translation_open_jobs"] == 0
     assert health["vehicles_bookable"] == 1

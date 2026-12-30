@@ -9,28 +9,18 @@ failed flow monitor keeps it in use but is reported, because the
 operator then has no continuous warning. Location and defects
 detail never appear in reports."""
 
-from .entries import OptRecord, Record
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_fume_cupboards_autoclaves import SPECS
-
-
-def _derived(item: Record, latest: OptRecord) -> None:
-    active = item["status"] != "decommissioned"
-    item["velocity_low"] = bool(
-        latest
-        and active
-        and int(latest["face_velocity_cm_s"]) < int(item["min_face_velocity_cm_s"])
-    )
-    item["alarm_failed"] = bool(latest and active and not int(latest["sash_alarm_ok"]))
-    item["containment_failed"] = bool(latest and active and not int(latest["containment_ok"]))
-    item["monitor_faulty"] = bool(latest and active and not int(latest["flow_monitor_ok"]))
-
 
 install(
     globals(),
     SPECS[0],
     LifecycleHooks(
-        derived=_derived,
+        derived_flags=(
+            "velocity_low:face_velocity_cm_s<min_face_velocity_cm_s "
+            "alarm_failed:!sash_alarm_ok containment_failed:!containment_ok "
+            "monitor_faulty:!flow_monitor_ok"
+        ),
         record_rules=(
             "face_velocity_cm_s>=min_face_velocity_cm_s | a pass requires face velocity at or "
             "above the stated floor\n"

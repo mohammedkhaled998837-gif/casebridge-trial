@@ -274,28 +274,14 @@ def record_collection(
         return collection_detail(conn, collection_id, as_of=day)
 
 
-def list_bins(
-    store: Store,
-    *,
-    status: str | None = None,
-    as_of: object = None,
-    full_percent: int | None = None,
-) -> list[Record]:
-    """Bins with fill posture against the clinic's full percent.
-
-    ``full_percent`` is the clinic's own choice; omitted, an active
-    bin's fullness is not assessed instead of judged against an
-    invented number.
-    """
-    full_percent = _checked_full_percent(full_percent)
-    return listing.detail_list(
-        store,
-        "waste_bins|code",
-        bin_detail,
-        (("choice", "status", status, BIN_STATUSES), ("day", as_of)),
-        detail_kwargs={"full_percent": full_percent},
-    )
-
+# Bins with fill posture against the clinic's own full percent
+# (``full_percent`` omitted means fullness is not assessed).
+list_bins = listing.detail_lister(
+    "waste_bins|code|status:str? as_of:object full_percent:int?",
+    bin_detail,
+    ("choice:status;day", BIN_STATUSES),
+    detail_kwargs=lambda values: {"full_percent": _checked_full_percent(values["full_percent"])},
+)
 
 list_collections = listing.detail_lister(
     "waste_collections|scheduled_on, id|status:str? bin_id:int? as_of:object",

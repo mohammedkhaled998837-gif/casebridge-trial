@@ -9,8 +9,7 @@ it; zero drift beyond five percent keeps it in use but is reported
 so the next calibration is not left to drift further. Location and
 defects detail never appear in reports."""
 
-from . import helpers
-from .entries import Counts, OptRecord, Record
+from .entries import Counts
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_gas_detectors_fire_dampers import SPECS
 from .errors import ValidationError
@@ -18,19 +17,6 @@ from .errors import ValidationError
 GAS_TYPES = ("methane", "carbon_monoxide", "hydrogen_sulphide", "oxygen", "refrigerant", "other")
 ZERO_DRIFT_LIMIT_PCT = 5
 SPAN_ERROR_LIMIT_PCT = 10
-
-
-def _derived(item: Record, latest: OptRecord) -> None:
-    active = item["status"] != "decommissioned"
-    helpers.latest_flags(
-        item,
-        latest,
-        active,
-        "drift_high:abs:zero_drift_pct>$ span_high:span_error_pct>$ "
-        "sensors_untested:sensors_tested<sensor_count alarm_faulty:!alarm_ok",
-        ZERO_DRIFT_LIMIT_PCT,
-        SPAN_ERROR_LIMIT_PCT,
-    )
 
 
 def _metric_checks(values: Counts) -> None:
@@ -42,7 +28,11 @@ install(
     globals(),
     SPECS[0],
     LifecycleHooks(
-        derived=_derived,
+        derived_flags=(
+            "drift_high:abs:zero_drift_pct>$ span_high:span_error_pct>$ "
+            "sensors_untested:sensors_tested<sensor_count alarm_faulty:!alarm_ok"
+        ),
+        derived_limits=(ZERO_DRIFT_LIMIT_PCT, SPAN_ERROR_LIMIT_PCT),
         metric_checks=_metric_checks,
         metric_checks_after=2,
         record_rules=(

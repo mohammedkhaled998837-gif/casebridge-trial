@@ -9,7 +9,7 @@ service until a later passing test returns it; a damper left
 unreset after its test is reported so the duct is not left shut.
 Location and defects detail never appear in reports."""
 
-from . import entries, helpers
+from . import entries
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_gas_detectors_fire_dampers import SPECS
 
@@ -20,24 +20,16 @@ def _derived_early(item: entries.Record) -> None:
     item["duct_area_m2_x100"] = int(item["duct_width_mm"]) * int(item["duct_height_mm"]) // 10000
 
 
-def _derived(item: entries.Record, latest: entries.Record | None) -> None:
-    active = item["status"] != "decommissioned"
-    helpers.latest_flags(
-        item,
-        latest,
-        active,
-        "blades_incomplete:blades_closed_pct<$ release_failed:!release_ok "
-        "reset_pending:!reset_ok obstructed:obstruction_found",
-        100,
-    )
-
-
 install(
     globals(),
     SPECS[1],
     LifecycleHooks(
         derived_early=_derived_early,
-        derived=_derived,
+        derived_flags=(
+            "blades_incomplete:blades_closed_pct<$ release_failed:!release_ok "
+            "reset_pending:!reset_ok obstructed:obstruction_found"
+        ),
+        derived_limits=(100,),
         record_rules=(
             "flag:release_ok !flag:obstruction_found | a pass requires release and no obstruction\n"
             f"blades_closed_pct>={BLADES_CLOSED_FLOOR_PCT} | a pass requires blades closing at "

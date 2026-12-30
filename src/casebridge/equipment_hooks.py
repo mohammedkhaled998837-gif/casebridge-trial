@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from . import entries
 from .entries import Conn, Record, Row
 from .errors import ValidationError
 
@@ -53,6 +54,13 @@ class LifecycleHooks:
     pre_rules: str = ""
     record_rules: str = ""
     sound_rules: str = ""
+    # Declared latest-event detail: ``latest_fields`` copies declared
+    # fields where ``derived_latest`` ran; ``derived_flags`` derives
+    # declared boolean flags (``derived_limits`` supplies its ``$``
+    # bounds) after ``derived``, on items not in the terminal status.
+    latest_fields: str = ""
+    derived_flags: str = ""
+    derived_limits: tuple[int, ...] = ()
     entry_keys: tuple[str, ...] = ()
     buckets: tuple[tuple[str, Callable[[Item], bool] | None], ...] = ()
     aggregate: tuple[str, Callable[[list[Item], list[Item]], int], str] | None = None
@@ -109,6 +117,12 @@ class LifecycleHooks:
             _parse_conditions(self.sound_rules, allow_row=True)
             if self.sound is not None or self.status_for is not None or self.post_insert:
                 raise ValueError("sound_rules excludes sound/status_for/post_insert")
+        if self.latest_fields:
+            if self.derived_latest is not None:
+                raise ValueError("latest_fields and derived_latest are mutually exclusive")
+            entries.latest_fields({}, None, self.latest_fields)
+        if self.derived_flags or self.derived_limits:
+            entries.latest_flags({}, None, False, self.derived_flags, *self.derived_limits)
 
 
 # Declared conditions: ``flag:name``, ``!flag:name``, ``name<op>other``,

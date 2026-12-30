@@ -8,101 +8,99 @@ ranking rules and the queue operations each stay readable;
 ``waitlist`` re-exports ``triage_score`` for existing callers.
 Scores order offers only; they do not assess merits or
 eligibility, which remain staff decisions.
+
+The clinic's ten ranking weights are declared once below. Every
+waitlist operation used to repeat the same ten parameters in its
+signature and again in its validation call; operations now take
+the weights as one mapping, and :func:`weighted` restores the
+exact public signature (parameter names, order, keyword-only
+markers and annotations) so callers and CLI derivation see the
+original contract.
 """
 
+import inspect
+from collections.abc import Callable, Mapping
 from datetime import date
+from typing import Any
 
 from . import helpers, validation
 from .entries import Conn, Record
 
+# (public parameter, validated key, minimum, maximum), in the order
+# the hand-written signatures and validation calls declared them.
+_WEIGHT_FIELDS = (
+    ("aging_points_per_day", "aging_points_per_day", 0, 1000),
+    ("aging_cap_days", "aging_cap_days", 0, 3650),
+    ("eligibility_within_points", "within", -1000, 1000),
+    ("eligibility_borderline_points", "borderline", -1000, 1000),
+    ("eligibility_over_points", "over", -1000, 1000),
+    ("eligibility_unassessed_points", "unassessed", -1000, 1000),
+    ("urgency_low_points", "urgency_low", -1000, 1000),
+    ("urgency_normal_points", "urgency_normal", -1000, 1000),
+    ("urgency_high_points", "urgency_high", -1000, 1000),
+    ("urgency_emergency_points", "urgency_emergency", -1000, 1000),
+)
 
-def _weights(
-    aging_points_per_day: int,
-    aging_cap_days: int,
-    eligibility_within_points: int,
-    eligibility_borderline_points: int,
-    eligibility_over_points: int,
-    eligibility_unassessed_points: int,
-    urgency_low_points: int,
-    urgency_normal_points: int,
-    urgency_high_points: int,
-    urgency_emergency_points: int,
-) -> dict[str, int]:
+#: The public weight parameter names, in declaration order.
+WEIGHT_PARAMETERS = tuple(field for field, _key, _low, _high in _WEIGHT_FIELDS)
+
+
+def _weights(values: Mapping[str, int]) -> dict[str, int]:
     """Validate the clinic's own ranking weights; none is assumed."""
     return {
-        "aging_points_per_day": validation.require_int(
-            aging_points_per_day, "aging_points_per_day", minimum=0, maximum=1000
-        ),
-        "aging_cap_days": validation.require_int(
-            aging_cap_days, "aging_cap_days", minimum=0, maximum=3650
-        ),
-        "within": validation.require_int(
-            eligibility_within_points, "eligibility_within_points", minimum=-1000, maximum=1000
-        ),
-        "borderline": validation.require_int(
-            eligibility_borderline_points,
-            "eligibility_borderline_points",
-            minimum=-1000,
-            maximum=1000,
-        ),
-        "over": validation.require_int(
-            eligibility_over_points, "eligibility_over_points", minimum=-1000, maximum=1000
-        ),
-        "unassessed": validation.require_int(
-            eligibility_unassessed_points,
-            "eligibility_unassessed_points",
-            minimum=-1000,
-            maximum=1000,
-        ),
-        "urgency_low": validation.require_int(
-            urgency_low_points, "urgency_low_points", minimum=-1000, maximum=1000
-        ),
-        "urgency_normal": validation.require_int(
-            urgency_normal_points, "urgency_normal_points", minimum=-1000, maximum=1000
-        ),
-        "urgency_high": validation.require_int(
-            urgency_high_points, "urgency_high_points", minimum=-1000, maximum=1000
-        ),
-        "urgency_emergency": validation.require_int(
-            urgency_emergency_points, "urgency_emergency_points", minimum=-1000, maximum=1000
-        ),
+        key: validation.require_int(values[field], field, minimum=low, maximum=high)
+        for field, key, low, high in _WEIGHT_FIELDS
     }
 
 
-def triage_score(
-    *,
-    urgency: str,
-    eligibility: str,
-    enqueued_on: date,
-    as_of: date,
-    aging_points_per_day: int,
-    aging_cap_days: int,
-    eligibility_within_points: int,
-    eligibility_borderline_points: int,
-    eligibility_over_points: int,
-    eligibility_unassessed_points: int,
-    urgency_low_points: int,
-    urgency_normal_points: int,
-    urgency_high_points: int,
-    urgency_emergency_points: int,
-) -> Record:
-    """Explainable ranking score from the clinic's stated weights."""
-    w = _weights(
-        aging_points_per_day,
-        aging_cap_days,
-        eligibility_within_points,
-        eligibility_borderline_points,
-        eligibility_over_points,
-        eligibility_unassessed_points,
-        urgency_low_points,
-        urgency_normal_points,
-        urgency_high_points,
-        urgency_emergency_points,
+def weighted(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Declare a waitlist operation with the ten weight parameters.
+
+    The internal function takes one ``weights`` mapping where the
+    public signature carries the ten named weights; binding,
+    defaults and validation order stay exactly as the hand-written
+    signatures behaved, because the mapping is only validated
+    inside the operation, after its earlier checks.
+    """
+    parameters: list[inspect.Parameter] = []
+    for parameter in inspect.signature(function).parameters.values():
+        if parameter.name != "weights":
+            parameters.append(parameter)
+            continue
+        parameters.extend(
+            inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, annotation=int)
+            for name in WEIGHT_PARAMETERS
+        )
+    signature = inspect.Signature(
+        parameters, return_annotation=inspect.signature(function).return_annotation
     )
+
+    def operation(*args: Any, **kwargs: Any) -> Any:
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        values = dict(bound.arguments)
+        weights = {name: values.pop(name) for name in WEIGHT_PARAMETERS}
+        return function(weights=weights, **values)
+
+    operation.__name__ = function.__name__.removeprefix("_")
+    operation.__qualname__ = operation.__name__
+    operation.__doc__ = function.__doc__
+    operation.__module__ = function.__module__
+    operation.__signature__ = signature  # type: ignore[attr-defined]
+    operation.__annotations__ = {
+        parameter.name: parameter.annotation for parameter in signature.parameters.values()
+    } | {"return": signature.return_annotation}
+    return operation
+
+
+def _score(
+    urgency: str, eligibility: str, enqueued_on: date, as_of: date, weights: dict[str, int]
+) -> Record:
+    """Explainable ranking score from already-validated weights."""
     waited = max(0, (as_of - enqueued_on).days)
-    urgency_points = w[f"urgency_{urgency}"]
-    aging_points = min(waited, w["aging_cap_days"]) * w["aging_points_per_day"]
-    eligibility_points = w.get(eligibility, w["unassessed"])
+    urgency_points = weights[f"urgency_{urgency}"]
+    aging_points = min(waited, weights["aging_cap_days"]) * weights["aging_points_per_day"]
+    eligibility_points = weights.get(eligibility, weights["unassessed"])
     return {
         "score": urgency_points + aging_points + eligibility_points,
         "urgency_points": urgency_points,
@@ -110,6 +108,16 @@ def triage_score(
         "eligibility_points": eligibility_points,
         "days_waited": waited,
     }
+
+
+def _triage_score(
+    *, urgency: str, eligibility: str, enqueued_on: date, as_of: date, weights: Mapping[str, int]
+) -> Record:
+    """Explainable ranking score from the clinic's stated weights."""
+    return _score(urgency, eligibility, enqueued_on, as_of, _weights(weights))
+
+
+triage_score = weighted(_triage_score)
 
 
 def _entry_detail(conn: Conn, entry_id: int, as_of: date, weights: dict[str, int]) -> Record:
@@ -124,21 +132,12 @@ def _entry_detail(conn: Conn, entry_id: int, as_of: date, weights: dict[str, int
     entry["conflict_status"] = intake["conflict_status"]
     entry["intake_status"] = intake["status"]
     entry.update(
-        triage_score(
-            urgency=intake["urgency"],
-            eligibility=intake["eligibility"],
-            enqueued_on=date.fromisoformat(entry["enqueued_on"]),
-            as_of=as_of,
-            aging_points_per_day=weights["aging_points_per_day"],
-            aging_cap_days=weights["aging_cap_days"],
-            eligibility_within_points=weights["within"],
-            eligibility_borderline_points=weights["borderline"],
-            eligibility_over_points=weights["over"],
-            eligibility_unassessed_points=weights["unassessed"],
-            urgency_low_points=weights["urgency_low"],
-            urgency_normal_points=weights["urgency_normal"],
-            urgency_high_points=weights["urgency_high"],
-            urgency_emergency_points=weights["urgency_emergency"],
+        _score(
+            intake["urgency"],
+            intake["eligibility"],
+            date.fromisoformat(entry["enqueued_on"]),
+            as_of,
+            weights,
         )
     )
     return entry

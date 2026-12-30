@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from . import entries, helpers, validation
+from . import entries, helpers, listing, validation
 from .store import Store
 from .volunteer_training import list_trainings
 from .volunteers import list_volunteers
@@ -83,11 +83,10 @@ def volunteer_report(
     }
 
 
-def coverage_report(store: Store, *, as_of: object = None) -> entries.Record:
+def _coverage_report_body(store: Store, day: date) -> entries.Record:
     """Active-volunteer coverage by skill and language, plus
     supervisor caseloads, so coordinators can see gaps before a
     clinic session is staffed on hope."""
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
     active = [v for v in list_volunteers(store, as_of=day) if v["status"] == "active"]
     ready = [v for v in active if v["training"]["ready"]]
     by_skill: dict[str, dict[str, int]] = {}
@@ -126,3 +125,6 @@ def coverage_report(store: Store, *, as_of: object = None) -> entries.Record:
         "supervisor_caseloads": caseload_rows,
         "weekly_hours_capacity": entries.total(ready, "hours_per_week"),
     }
+
+
+coverage_report = listing.report_maker(_coverage_report_body)

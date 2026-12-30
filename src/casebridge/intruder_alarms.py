@@ -9,25 +9,12 @@ every zone tested with none failed. Location and defects detail
 never appear in reports.
 """
 
-from .entries import Counts, OptRecord, Record
+from .entries import Counts
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_ups_intruder_alarms import SPECS
 from .errors import ValidationError
 
 SIGNALLING = ("dual_path", "single_path", "audible_only")
-
-
-def _derived_latest(item: Record, latest: OptRecord) -> None:
-    item["latest_outcome"] = latest["outcome"] if latest else None
-    item["latest_zones_tested"] = int(latest["zones_tested"]) if latest else None
-    item["latest_zones_failed"] = int(latest["zones_failed"]) if latest else None
-    item["latest_battery_ok"] = bool(latest["battery_ok"]) if latest else None
-    item["latest_signalling_ok"] = bool(latest["signalling_ok"]) if latest else None
-    item["zones_untested"] = bool(
-        latest
-        and item["status"] != "decommissioned"
-        and int(latest["zones_tested"]) < int(item["zones"])
-    )
 
 
 def _metric_checks(values: Counts) -> None:
@@ -39,7 +26,10 @@ install(
     globals(),
     SPECS[1],
     LifecycleHooks(
-        derived_latest=_derived_latest,
+        latest_fields=(
+            "outcome int:zones_tested int:zones_failed bool:battery_ok bool:signalling_ok"
+        ),
+        derived_flags="zones_untested:zones_tested<zones",
         metric_checks=_metric_checks,
         pre_rules=(
             "zones_failed==0 | a pass requires no failed zones\n"

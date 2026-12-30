@@ -12,6 +12,7 @@ import statistics
 from datetime import date, timedelta
 
 from . import entries, helpers, listing, validation
+from .audit_tail import expire_sweep
 from .errors import RuleError, StateError
 from .recruitment import CHECK_KINDS, list_applications, list_campaigns
 from .store import Store
@@ -126,48 +127,41 @@ def expire_checks(store: Store, actor: str, *, as_of: object = None) -> entries.
     """Sweep verified checks past their expiry into 'expired'."""
     actor, day = helpers.actor_day(actor, as_of, "as_of")
     with store.write() as conn:
-        rows = conn.execute(
-            "SELECT id FROM volunteer_checks WHERE status = 'verified'"
-            " AND expires_on IS NOT NULL AND expires_on < ?",
-            (day.isoformat(),),
-        ).fetchall()
-        for row in rows:
-            helpers.update_fields(conn, "volunteer_checks", row["id"], "status", ("expired",))
-            helpers.audit(
-                conn, actor, "recruitment.check_expire", "volunteer_checks", int(row["id"])
-            )
-        return {"expired": len(rows), "as_of": day.isoformat()}
+        expired = expire_sweep(
+            conn,
+            actor,
+            "volunteer_checks",
+            "status = 'verified' AND expires_on IS NOT NULL AND expires_on < ?",
+            day,
+            "recruitment.check_expire",
+            order_by_id=False,
+            status="expired",
+        )
+        return {"expired": len(expired), "as_of": day.isoformat()}
 
 
-def list_checks(
-    store: Store,
-    *,
-    volunteer_id: int | None = None,
-    status: entries.OptText = None,
-    as_of: object = None,
-) -> list[entries.Record]:
-    checks = listing.row_list(
-        store,
-        "volunteer_checks c JOIN volunteers v ON v.id = c.volunteer_id|c.due_on, c.id",
-        "c.*, v.full_name AS volunteer_name",
-        (
-            ("day", as_of),
-            ("parent", "c.volunteer_id", volunteer_id, "volunteers"),
-            ("choice", "c.status", status, tuple(CHECK_TRANSITIONS), "status"),
-        ),
+def _derive_check(check: entries.Record, day: date) -> None:
+    check["overdue"] = bool(
+        check["status"] in ("requested", "received")
+        and check["due_on"]
+        and check["due_on"] < day.isoformat()
     )
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
-    for check in checks:
-        check["overdue"] = bool(
-            check["status"] in ("requested", "received")
-            and check["due_on"]
-            and check["due_on"] < day.isoformat()
-        )
-        check["current"] = bool(
-            check["status"] == "verified"
-            and (not check["expires_on"] or check["expires_on"] >= day.isoformat())
-        )
-    return checks
+    check["current"] = bool(
+        check["status"] == "verified"
+        and (not check["expires_on"] or check["expires_on"] >= day.isoformat())
+    )
+
+
+list_checks = listing.row_lister(
+    "volunteer_checks c JOIN volunteers v ON v.id = c.volunteer_id|c.due_on, c.id"
+    "|volunteer_id:int? status:str? as_of:object",
+    "c.*, v.full_name AS volunteer_name",
+    (
+        "day;parent:c.volunteer_id:volunteer_id:volunteers;choice:c.status:status",
+        tuple(CHECK_TRANSITIONS),
+    ),
+    derive=_derive_check,
+)
 
 
 def create_event(
@@ -224,15 +218,21 @@ def complete_event(
         return result
 
 
-def cancel_event(store: Store, actor: str, event_id: int) -> entries.Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        event = helpers.get_row(conn, "recruitment_events", event_id)
-        if event["status"] != "planned":
-            raise StateError(f"event {event_id} is already {event['status']}")
-        helpers.update_fields(conn, "recruitment_events", event_id, "status", ("cancelled",))
-        helpers.audit(conn, actor, "recruitment.event_cancel", "recruitment_events", event_id)
-        return helpers.row_dict(helpers.get_row(conn, "recruitment_events", event_id))
+def _cancel_event_body(
+    conn: entries.Conn, event: entries.Record, event_id: int
+) -> tuple[entries.Record, str]:
+    if event["status"] != "planned":
+        raise StateError(f"event {event_id} is already {event['status']}")
+    return {"status": "cancelled"}, ""
+
+
+def _event_detail(conn: entries.Conn, event_id: int) -> entries.Record:
+    return helpers.row_dict(helpers.get_row(conn, "recruitment_events", event_id))
+
+
+cancel_event = listing.cancel_maker(
+    "recruitment_events", "recruitment.event_cancel", _event_detail, _cancel_event_body
+)
 
 
 list_events = listing.row_lister(

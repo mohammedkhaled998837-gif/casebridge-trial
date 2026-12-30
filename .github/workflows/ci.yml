@@ -148,7 +148,7 @@ jobs:
           python -m venv /tmp/smoke
           /tmp/smoke/bin/pip install dist/*.whl
           /tmp/smoke/bin/casebridge --version
-          /tmp/smoke/bin/casebridge --db /tmp/smoke.db --json health
+          /tmp/smoke/bin/casebridge --db /tmp/smoke.db --country "United Kingdom" --json health
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: distributions

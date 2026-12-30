@@ -53,7 +53,7 @@ def list_donations(
     unthanked gift is not assessed instead of judged against an
     invented number.
     """
-    return listing.detail_list(
+    rows = listing.detail_list(
         store,
         "donations|received_on, id",
         donation_detail,
@@ -65,6 +65,12 @@ def list_donations(
         ),
         detail_kwargs={"thank_target_days": thank_target_days},
     )
+    if as_of is not None:
+        # As of a day, a donation received after it does not exist
+        # yet: December money is never in November's list or report.
+        day = validation.parse_date(as_of, "as_of")
+        rows = [r for r in rows if str(r["received_on"]) <= day.isoformat()]
+    return rows
 
 
 def pledge_detail(
@@ -238,7 +244,21 @@ def donations_report(
     appeals = list_appeals(store, as_of=day)
     donations = list_donations(store, as_of=day, thank_target_days=thank_target_days)
     pledges = list_pledges(store, as_of=day)
-    received = [d for d in donations if d["status"] == "received"]
+
+    # Status as of the report day: a refund dated after it had not
+    # happened yet, so that gift still counted as received then;
+    # the refund itself belongs to its own month.
+    def _refunded_by(d: entries.Record) -> bool:
+        refunded_on = d.get("refunded_on")
+        return d["status"] == "refunded" and (
+            refunded_on is None or str(refunded_on) <= day.isoformat()
+        )
+
+    received = [
+        d
+        for d in donations
+        if d["status"] == "received" or (d["status"] == "refunded" and not _refunded_by(d))
+    ]
     by_restriction: entries.Counts = {}
     by_method: entries.Counts = {}
     for donation in received:
@@ -259,9 +279,7 @@ def donations_report(
             "pending_cents": sum(
                 int(d["amount_cents"]) for d in donations if d["status"] == "pending"
             ),
-            "refunded_cents": sum(
-                int(d["amount_cents"]) for d in donations if d["status"] == "refunded"
-            ),
+            "refunded_cents": sum(int(d["amount_cents"]) for d in donations if _refunded_by(d)),
             "anonymous_cents": sum(
                 int(d["amount_cents"]) for d in received if d["donor_id"] is None
             ),

@@ -22,11 +22,9 @@ OPEN_STATUSES = ("pending", "in_progress", "submitted")
 DONE_STATUSES = ("verified", "waived")
 
 
-def milestone_detail(
-    conn: entries.Conn, milestone_id: int, *, as_of: date | None = None
-) -> entries.Record:
-    milestone = helpers.row_dict(helpers.get_row(conn, "grant_milestones", milestone_id))
-    day = as_of or date.today()
+def _milestone_flags(
+    conn: entries.Conn, milestone: entries.Record, day: date, milestone_id: int
+) -> None:
     milestone["overdue"] = bool(
         milestone["status"] in OPEN_STATUSES
         and milestone["due_on"]
@@ -38,7 +36,11 @@ def milestone_detail(
         if dependency["status"] not in DONE_STATUSES:
             blocked_by = int(dependency["id"])
     milestone["blocked_by"] = blocked_by
-    return milestone
+
+
+milestone_detail = listing.detail_maker(
+    "grant_milestones", _milestone_flags, id_name="milestone_id"
+)
 
 
 def add_milestone(
@@ -117,7 +119,9 @@ def submit_milestone(
     on: object = None,
 ) -> entries.Record:
     actor, evidence_ref = helpers.actor_text(actor, evidence_ref, "evidence_ref", 500)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         milestone = helpers.get_row(conn, "grant_milestones", milestone_id)
         if milestone["status"] not in ("pending", "in_progress", "missed"):
@@ -144,6 +148,7 @@ def verify_milestone(
     store: Store, actor: str, milestone_id: int, *, verified_by_staff_id: int, on: object = None
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         milestone = helpers.get_row(conn, "grant_milestones", milestone_id)
         if milestone["status"] != "submitted":
@@ -151,6 +156,12 @@ def verify_milestone(
                 f"milestone {milestone_id} is {milestone['status']}; only submitted"
                 " milestones can be verified"
             )
+        helpers.require_order(
+            day,
+            milestone["submitted_on"],
+            "on cannot be before it was submitted; a milestone is "
+            "verified after its evidence arrives, not before",
+        )
         verifier = helpers.get_row(conn, "staff", verified_by_staff_id)
         if not verifier["active"]:
             raise RuleError(f"staff {verified_by_staff_id} is inactive")

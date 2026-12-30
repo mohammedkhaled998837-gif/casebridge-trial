@@ -13,6 +13,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import attention
+from .errors import CasebridgeError
 from .screen_common import _cancel_confirm_label
 from .validation import parse_date
 
@@ -20,7 +21,7 @@ from .validation import parse_date
 def _today(screen: Any) -> date:
     try:
         tz_name = screen.choices().clinic_timezone
-    except Exception:  # choices not entered yet: local date, no guess
+    except CasebridgeError:  # choices not entered yet: local date, no guess
         tz_name = ""
     if tz_name:
         return datetime.now(ZoneInfo(tz_name)).date()
@@ -30,7 +31,7 @@ def _today(screen: Any) -> date:
 def _zone(screen: Any) -> tzinfo:
     try:
         tz_name = screen.choices().clinic_timezone
-    except Exception:  # choices not entered yet
+    except CasebridgeError:  # choices not entered yet
         tz_name = ""
     # timezone.utc, not ZoneInfo("UTC"): the fallback must work even
     # where no IANA database is installed (Windows without tzdata).
@@ -102,7 +103,7 @@ def _attention_counts(screen: Any, day: date) -> str:
         report = attention.attention_report(
             screen.store, as_of=day.isoformat(), choices=screen.choices()
         )
-    except Exception:  # clinic choices not entered yet
+    except (CasebridgeError, sqlite3.Error):  # choices not entered yet
         return "attention=?"
     counts = report["counts"]
     nonzero = {k: v for k, v in counts.items() if v}

@@ -1,5 +1,6 @@
 """Waitlist triage: ranking, aging, offers, expiry, acceptance."""
 
+import inspect
 import json
 from datetime import date
 
@@ -8,7 +9,7 @@ from conftest import ACTOR, CHOICES, make_matter, make_person
 
 from casebridge import intakes, waitlist
 from casebridge.cli import main
-from casebridge.errors import RuleError, StateError
+from casebridge.errors import RuleError, StateError, ValidationError
 
 
 def screened_intake(
@@ -710,3 +711,58 @@ def test_cli_waitlist_flow(tmp_path, capsys):
     assert main(["--db", db, "--json", "report-waitlist", "--as-of", "2026-01-08"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report[0]["offered"] == 1
+
+
+def test_weight_parameters_stay_named_in_public_signatures(clinic):
+    """The shared weights declaration keeps the original contract.
+
+    Every operation still names the ten clinic weights, in order,
+    keyword-only and required, and validation order is unchanged:
+    a blank actor is refused before an out-of-range weight.
+    """
+    weight_names = [
+        "aging_points_per_day",
+        "aging_cap_days",
+        "eligibility_within_points",
+        "eligibility_borderline_points",
+        "eligibility_over_points",
+        "eligibility_unassessed_points",
+        "urgency_low_points",
+        "urgency_normal_points",
+        "urgency_high_points",
+        "urgency_emergency_points",
+    ]
+    for operation in (
+        waitlist.enqueue,
+        waitlist.list_waitlist,
+        waitlist.offer_next,
+        waitlist.accept_offer,
+        waitlist.remove_entry,
+        waitlist.triage_score,
+    ):
+        parameters = inspect.signature(operation).parameters
+        weights = [parameters[name] for name in weight_names]
+        assert [parameter.name for parameter in weights] == weight_names
+        assert all(
+            parameter.kind is inspect.Parameter.KEYWORD_ONLY
+            and parameter.default is inspect.Parameter.empty
+            and parameter.annotation is int
+            for parameter in weights
+        )
+    with pytest.raises(ValidationError, match="actor"):
+        waitlist.enqueue(
+            clinic["store"],
+            "",
+            intake_id=1,
+            enqueued_on="2026-01-06",
+            aging_points_per_day=1001,
+            aging_cap_days=90,
+            eligibility_within_points=10,
+            eligibility_borderline_points=0,
+            eligibility_over_points=-20,
+            eligibility_unassessed_points=0,
+            urgency_low_points=10,
+            urgency_normal_points=30,
+            urgency_high_points=60,
+            urgency_emergency_points=100,
+        )

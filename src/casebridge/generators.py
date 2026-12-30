@@ -8,20 +8,13 @@ keeps it ready but is reported. Location and defects detail never
 appear in reports.
 """
 
-from . import entries, helpers
+from . import entries
 from .equipment_engine import OUTCOMES as OUTCOMES, LifecycleHooks, install
 from .equipment_specs_generators_ev_chargers import SPECS
 from .errors import ValidationError
 
 STATUSES = SPECS[0].statuses
 FUEL_RESERVE_PCT = 25
-
-
-def _derived_latest(item: entries.Record, latest: entries.Record | None) -> None:
-    helpers.latest_fields(item, latest, "outcome bool:started_ok int:fuel_pct int:load_pct")
-    item["fuel_low"] = bool(
-        latest and item["status"] != "decommissioned" and int(latest["fuel_pct"]) < FUEL_RESERVE_PCT
-    )
 
 
 def _pre_record(values: entries.Counts, flags: dict[str, bool], outcome: str) -> None:
@@ -39,7 +32,9 @@ install(
     globals(),
     SPECS[0],
     LifecycleHooks(
-        derived_latest=_derived_latest,
+        latest_fields="outcome bool:started_ok int:fuel_pct int:load_pct",
+        derived_flags="fuel_low:fuel_pct<$",
+        derived_limits=(FUEL_RESERVE_PCT,),
         pre_record=_pre_record,
         sound=_sound,
         entry_keys=tuple(

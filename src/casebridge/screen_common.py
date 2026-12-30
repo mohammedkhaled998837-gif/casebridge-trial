@@ -1,7 +1,9 @@
 """Shared clinic screen helpers and page accessibility pass."""
 
 import html
+import inspect
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -96,6 +98,49 @@ def _money_field(form: dict[str, str], name: str, currency: str = "") -> int:
         return settings.parse_money_minor(form.get(name) or "", field=name, currency=currency)
     except ValueError as exc:
         raise CasebridgeError(str(exc)) from None
+
+
+def _form_dispatch(
+    screen: Any,
+    path: str,
+    form: dict[str, str],
+    actor: str,
+    routes: tuple[tuple[str, Callable[..., Any], str, tuple[str, ...]], ...],
+) -> str | None:
+    """Run one declared form route: ``(path, function, message, fields)``.
+
+    Each field is read from the form by the function's own annotation:
+    ``int`` fields through :func:`_int_field`, ``int | None`` fields
+    optional, everything else as text. A field name ending in ``?``
+    is optional in the form and falls back to the parameter default
+    (empty text becomes ``None`` for a ``None`` default). The message
+    is formatted from the result record. Returns ``None`` when no
+    route claims ``path``.
+    """
+    for route, function, message, fields in routes:
+        if path != route:
+            continue
+        parameters = inspect.signature(function).parameters
+        kwargs: dict[str, Any] = {}
+        for field in fields:
+            optional = field.endswith("?")
+            name = field.removesuffix("?")
+            parameter = parameters[name]
+            annotation = parameter.annotation
+            if annotation is int or annotation == "int":
+                kwargs[name] = _int_field(form, name)
+            elif str(annotation) == "int | None":
+                kwargs[name] = _int_field(form, name) if form.get(name) else None
+            elif optional:
+                default = parameter.default
+                kwargs[name] = (
+                    form.get(name) or None if default is None else form.get(name, default)
+                )
+            else:
+                kwargs[name] = form[name]
+        result = function(screen.store, actor, **kwargs)
+        return message.format_map(result).strip()
+    return None
 
 
 def _looks_like_cp1256_mojibake(text: str) -> bool:

@@ -10,10 +10,11 @@ they stay in the database and the audit-free listings here, and
 never export as a CSV register.
 """
 
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from typing import cast
 
-from . import entries, helpers, validation
+from . import entries, helpers, listing, validation
 from .errors import ConflictError, RuleError, StateError, ValidationError
 from .store import Store
 
@@ -54,9 +55,7 @@ def _clash(
     return cast("entries.Row | None", row)
 
 
-def room_detail(conn: entries.Conn, room_id: int, *, as_of: date | None = None) -> entries.Record:
-    day = as_of or date.today()
-    room = helpers.row_dict(helpers.get_row(conn, "rooms", room_id))
+def _room_flags(conn: entries.Conn, room: entries.Record, day: date, room_id: int) -> None:
     premises = helpers.get_row(conn, "premises", int(room["premises_id"]))
     room["premises_name"] = str(premises["name"])
     for flag in ("step_free", "hearing_loop", "confidential"):
@@ -74,7 +73,11 @@ def room_detail(conn: entries.Conn, room_id: int, *, as_of: date | None = None) 
     room["upcoming_bookings"] = len(upcoming)
     room["next_booking_at"] = upcoming[0]["starts_at"] if upcoming else None
     room["no_shows"] = sum(1 for b in bookings if b["status"] == "no_show")
-    return room
+
+
+room_detail: Callable[..., entries.Record] = listing.detail_maker(
+    "rooms", _room_flags, id_name="room_id"
+)
 
 
 def add_room(

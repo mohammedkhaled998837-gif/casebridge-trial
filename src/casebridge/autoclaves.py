@@ -11,31 +11,19 @@ were still proven. Location and defects detail never appear in
 reports."""
 
 from . import helpers
-from .entries import OptRecord, Record
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_fume_cupboards_autoclaves import SPECS
-
-
-def _derived(item: Record, latest: OptRecord) -> None:
-    active = item["status"] != "decommissioned"
-    item.update(
-        temp_low=bool(
-            latest and active and int(latest["peak_temp_c"]) < int(item["min_sterilising_temp_c"])
-        ),
-        hold_short=bool(
-            latest and active and int(latest["hold_minutes"]) < int(item["min_hold_minutes"])
-        ),
-        pressure_faulty=bool(latest and active and not int(latest["pressure_gauge_ok"])),
-        seal_failed=bool(latest and active and not int(latest["door_seal_ok"])),
-        indicator_failed=bool(latest and active and not int(latest["biological_indicator_ok"])),
-    )
-
 
 install(
     globals(),
     SPECS[1],
     LifecycleHooks(
-        derived=_derived,
+        derived_flags=(
+            "temp_low:peak_temp_c<min_sterilising_temp_c "
+            "hold_short:hold_minutes<min_hold_minutes "
+            "pressure_faulty:!pressure_gauge_ok seal_failed:!door_seal_ok "
+            "indicator_failed:!biological_indicator_ok"
+        ),
         record_rules=(
             "peak_temp_c>=min_sterilising_temp_c | a pass requires peak temperature at or above "
             "the stated floor\n"

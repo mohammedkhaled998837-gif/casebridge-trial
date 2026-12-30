@@ -6,7 +6,6 @@ governance report live here.
 """
 
 from datetime import date
-from typing import Any
 
 from . import entries, helpers, listing, validation
 from .audit_tail import audit_row
@@ -85,23 +84,15 @@ def implement_decision(
         )
 
 
-def list_decisions(
-    store: Store, *, status: entries.OptText = None, overdue_as_of: object = None
-) -> list[entries.Record]:
-    clauses: entries.StrList = []
-    params: list[Any] = []
-    if status is not None:
-        clauses.append("status = ?")
-        params.append(validation.require_choice(status, "status", validation.DECISION_STATUSES))
-    if overdue_as_of is not None:
-        day = validation.parse_date(overdue_as_of, "overdue_as_of")
-        clauses.append("status = 'approved' AND due_on IS NOT NULL AND due_on < ?")
-        params.append(day.isoformat())
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = store.conn.execute(
-        f"SELECT * FROM governance_decisions {where} ORDER BY due_on IS NULL, due_on, id", params
-    ).fetchall()
-    return helpers.rows_dict(rows)
+list_decisions = listing.row_lister(
+    "governance_decisions|due_on IS NULL, due_on, id|status:str? overdue_as_of:object",
+    "*",
+    (
+        "choice:status;clause_date:overdue_as_of:"
+        "status = 'approved' AND due_on IS NOT NULL AND due_on < ?",
+        validation.DECISION_STATUSES,
+    ),
+)
 
 
 def _governance_report_body(store: Store, day: date) -> entries.Record:

@@ -9,7 +9,7 @@ exactly what the hand-written pair produced, in the same order.
 
 from collections.abc import Callable
 from datetime import date
-from typing import cast
+from typing import Any, cast
 
 from .helpers import Conn, Record, audit, get_row, row_dict
 
@@ -52,3 +52,37 @@ def audited(
     if as_of is not None:
         return detail(conn, target, as_of=as_of)
     return detail(conn, target)
+
+
+def expire_sweep(
+    conn: Conn,
+    actor: str,
+    table: str,
+    where: str,
+    day: date,
+    action: str,
+    audit_detail: str = "",
+    *,
+    order_by_id: bool = True,
+    **fields: Any,
+) -> list[int]:
+    """Expire every row matching ``where`` (one ``?`` for the day).
+
+    The expiry sweeps repeated one loop: select the lapsed ids,
+    update each row's status and dated fields, audit each expiry.
+    ``fields`` are the update values beside the caller's declared
+    status; the returned ids are in selection order. Table and
+    clause identifiers come only from module allowlists in the
+    calling domain; the day is a bound parameter.
+    """
+    from .helpers import update_fields
+
+    order = " ORDER BY id" if order_by_id else ""
+    rows = conn.execute(
+        f"SELECT id FROM {table} WHERE {where}{order}", (day.isoformat(),)
+    ).fetchall()
+    ids = [int(row["id"]) for row in rows]
+    for row_id in ids:
+        update_fields(conn, table, row_id, **fields)
+        audit(conn, actor, action, table, row_id, audit_detail)
+    return ids

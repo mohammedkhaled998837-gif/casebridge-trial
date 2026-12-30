@@ -347,16 +347,17 @@ def complete_appraisal(store: Store, actor: str, appraisal_id: int) -> helpers.R
         )
 
 
-def cancel_appraisal(store: Store, actor: str, appraisal_id: int, *, reason: str) -> helpers.Record:
-    actor, reason = helpers.actor_text(actor, reason, "reason")
-    with store.write() as conn:
-        appraisal = helpers.get_row(conn, "appraisals", appraisal_id)
-        if appraisal["status"] in ("completed", "cancelled"):
-            raise StateError(f"appraisal {appraisal_id} is {appraisal['status']}")
-        helpers.update_fields(conn, "appraisals", appraisal_id, status="cancelled", note=reason)
-        return audited(
-            conn, actor, "appraisals.cancel", "appraisals", appraisal_id, appraisal_detail
-        )
+def _cancel_appraisal_body(
+    conn: helpers.Conn, appraisal: helpers.Record, appraisal_id: int, reason: str
+) -> tuple[helpers.Record, str]:
+    if appraisal["status"] in ("completed", "cancelled"):
+        raise StateError(f"appraisal {appraisal_id} is {appraisal['status']}")
+    return {"status": "cancelled", "note": reason}, ""
+
+
+cancel_appraisal = listing.cancel_maker(
+    "appraisals", "appraisals.cancel", appraisal_detail, _cancel_appraisal_body, text_max=300
+)
 
 
 from .appraisals_report import (  # noqa: E402

@@ -168,29 +168,16 @@ def list_assessments(
     return result
 
 
-def list_actions(
-    store: Store,
-    *,
-    assessment_id: int | None = None,
-    status: entries.OptText = None,
-    as_of: object = None,
-) -> list[entries.Record]:
-    result = listing.row_list(
-        store,
-        "dse_actions|due_on, id",
-        "id, assessment_id, title, owner_staff_id, due_on, status, completed_on",
-        (
-            ("choice", "status", status, ACTION_STATUSES),
-            ("day", as_of),
-            ("parent", "assessment_id", assessment_id, "dse_assessments"),
-        ),
-    )
-    day = validation.optional_date(as_of, "as_of") or date.today()
-    for entry in result:
-        entry["overdue"] = bool(
-            entry["status"] == "open" and helpers.before_day(entry, "due_on", day)
-        )
-    return result
+def _derive_action(entry: entries.Record, day: date) -> None:
+    entry["overdue"] = bool(entry["status"] == "open" and helpers.before_day(entry, "due_on", day))
+
+
+list_actions = listing.row_lister(
+    "dse_actions|due_on, id|assessment_id:int? status:str? as_of:object",
+    "id, assessment_id, title, owner_staff_id, due_on, status, completed_on",
+    ("choice:status;day;parent:assessment_id:dse_assessments", ACTION_STATUSES),
+    derive=_derive_action,
+)
 
 
 def dse_report(store: Store, *, as_of: object = None, due_within_days: int = 30) -> entries.Record:

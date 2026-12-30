@@ -114,7 +114,7 @@ def test_attention_surfaces_absence_policies_items(clinic):
 def test_health_counts_and_metrics_absence_policies(clinic):
     _seed(clinic)
     health = observability.health(clinic["store"])
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     assert health["counts"]["staff_absences"] == 1
     assert health["counts"]["correspondence_items"] == 1
     assert health["counts"]["policies"] == 1

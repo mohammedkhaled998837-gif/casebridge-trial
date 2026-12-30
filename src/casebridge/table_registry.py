@@ -14,9 +14,9 @@ from typing import cast
 from .table_spec import Table
 from .tables_v15_donations import TRANSFER_ORDER_V15
 
-__all__ = ["DECLARED_TABLES", "TRANSFER_ORDER_V15"]
+__all__ = ["DECLARED_TABLES", "TABLE_MODULES", "TRANSFER_ORDER_V15"]
 
-_TABLE_MODULES = (
+TABLE_MODULES = (
     ("schema_v9_involvement", "TABLES_V9"),
     ("schema_v10_equality", "TABLES_V10"),
     ("schema_v11_education", "TABLES_V11"),
@@ -45,5 +45,5 @@ def _tables(module_name: str, attr: str) -> tuple[Table, ...]:
 
 # Index 0 is migration v9; schema migrations for v15-26 start at [6].
 DECLARED_TABLES: tuple[tuple[Table, ...], ...] = tuple(
-    _tables(module, attr) for module, attr in _TABLE_MODULES
+    _tables(module, attr) for module, attr in TABLE_MODULES
 )

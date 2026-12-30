@@ -8,28 +8,19 @@ takes the unit out of service until a later passing examination
 returns it; a faulty gauge or blocked drain keeps it in use but is
 reported. Location and defects detail never appear in reports."""
 
-from . import entries, helpers
+from . import helpers
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_lightning_compressors import SPECS
-
-
-def _derived(item: entries.Record, latest: entries.Record | None) -> None:
-    active = item["status"] != "decommissioned"
-    helpers.latest_flags(
-        item,
-        latest,
-        active,
-        "overpressure:working_pressure_bar_x10>max_pressure_bar_x10 "
-        "relief_valve_failed:!relief_valve_ok gauge_faulty:!pressure_gauge_ok "
-        "drain_blocked:!drain_ok",
-    )
-
 
 install(
     globals(),
     SPECS[1],
     LifecycleHooks(
-        derived=_derived,
+        derived_flags=(
+            "overpressure:working_pressure_bar_x10>max_pressure_bar_x10 "
+            "relief_valve_failed:!relief_valve_ok gauge_faulty:!pressure_gauge_ok "
+            "drain_blocked:!drain_ok"
+        ),
         record_rules=(
             "flag:relief_valve_ok flag:pressure_gauge_ok flag:drain_ok | a pass requires relief "
             "valve, gauge and drain sound\n"

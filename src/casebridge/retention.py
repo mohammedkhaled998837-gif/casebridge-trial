@@ -212,9 +212,7 @@ def generate_schedule(store: Store, actor: str, *, recalculate: bool = False) ->
     }
 
 
-def item_detail(conn: entries.Conn, item_id: int, *, as_of: date | None = None) -> entries.Record:
-    day = as_of or date.today()
-    item = helpers.row_dict(helpers.get_row(conn, "retention_items", item_id))
+def _item_flags(conn: entries.Conn, item: entries.Record, day: date, item_id: int) -> None:
     item["legal_hold"] = bool(item["legal_hold"])
     policy = conn.execute(
         "SELECT * FROM retention_policies WHERE record_type = ?", (item["record_type"],)
@@ -229,7 +227,9 @@ def item_detail(conn: entries.Conn, item_id: int, *, as_of: date | None = None) 
     item["due"] = not disposition_done and item["retain_until"] <= day.isoformat()
     item["days_until_due"] = (date.fromisoformat(item["retain_until"]) - day).days
     item["entity_label"] = _entity_label(conn, item["record_type"], int(item["entity_id"]))
-    return item
+
+
+item_detail = listing.detail_maker("retention_items", _item_flags, id_name="item_id")
 
 
 def _entity_label(conn: entries.Conn, record_type: str, entity_id: int) -> entries.OptText:

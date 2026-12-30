@@ -4,6 +4,7 @@ from typing import Any
 
 from . import scheduling, waitlist
 from .screen_common import _int_field, _picker
+from .waitlist_triage import WEIGHT_PARAMETERS
 
 
 def page_waitlist(screen: Any, ctx: dict[str, Any]) -> str:
@@ -73,16 +74,7 @@ def handle_waitlist(
             actor,
             intake_id=_int_field(form, "intake_id"),
             enqueued_on=form["enqueued_on"],
-            aging_points_per_day=_int_field(form, "aging_points_per_day"),
-            aging_cap_days=_int_field(form, "aging_cap_days"),
-            eligibility_within_points=_int_field(form, "eligibility_within_points"),
-            eligibility_borderline_points=_int_field(form, "eligibility_borderline_points"),
-            eligibility_over_points=_int_field(form, "eligibility_over_points"),
-            eligibility_unassessed_points=_int_field(form, "eligibility_unassessed_points"),
-            urgency_low_points=_int_field(form, "urgency_low_points"),
-            urgency_normal_points=_int_field(form, "urgency_normal_points"),
-            urgency_high_points=_int_field(form, "urgency_high_points"),
-            urgency_emergency_points=_int_field(form, "urgency_emergency_points"),
+            **{name: _int_field(form, name) for name in WEIGHT_PARAMETERS},
         )
         return f"waitlist entry={result['id']} queue={result['queue']}"
     if path == "/waitlist-offer":
@@ -92,16 +84,7 @@ def handle_waitlist(
             offered_on=form["offered_on"],
             valid_days=_int_field(form, "valid_days"),
             places_available=_int_field(form, "places_available"),
-            aging_points_per_day=_int_field(form, "aging_points_per_day"),
-            aging_cap_days=_int_field(form, "aging_cap_days"),
-            eligibility_within_points=_int_field(form, "eligibility_within_points"),
-            eligibility_borderline_points=_int_field(form, "eligibility_borderline_points"),
-            eligibility_over_points=_int_field(form, "eligibility_over_points"),
-            eligibility_unassessed_points=_int_field(form, "eligibility_unassessed_points"),
-            urgency_low_points=_int_field(form, "urgency_low_points"),
-            urgency_normal_points=_int_field(form, "urgency_normal_points"),
-            urgency_high_points=_int_field(form, "urgency_high_points"),
-            urgency_emergency_points=_int_field(form, "urgency_emergency_points"),
+            **{name: _int_field(form, name) for name in WEIGHT_PARAMETERS},
         )
         return f"offered entry={result['id']} expires={result['offer_expires_on']}"
     if path == "/referral":

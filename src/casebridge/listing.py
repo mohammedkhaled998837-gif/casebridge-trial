@@ -49,6 +49,8 @@ from .listing_declared import (
     _validate_filters,
 )
 from .makers import (
+    assign_maker as assign_maker,
+    cancel_maker as cancel_maker,
     detail_maker as detail_maker,
     report_maker as report_maker,
     retire_maker as retire_maker,
@@ -161,17 +163,32 @@ def detail_lister(
     filters: str | tuple[Any, ...] = (),
     *,
     detail_store: bool = False,
+    detail_kwargs: OptRecord | Callable[[Record], OptRecord] = None,
+    detail_from: dict[str, Callable[[Any], Any] | None] | None = None,
 ) -> Callable[..., list[Record]]:
-    """Declare a detail list function; see the declaration note above."""
+    """Declare a detail list function; see the declaration note above.
+
+    ``detail_kwargs`` is a fixed mapping, or a function of the bound
+    arguments evaluated before the filters, matching the hand-written
+    wrapper that computed it as a ``detail_list`` argument.
+    ``detail_from`` names declared parameters passed through under
+    their own name, through the given checker first (``None`` passes
+    the value as given), checked before the filters run.
+    """
     table, order, params = _lister_spec(spec)
     declared = _declared_filters(filters)
 
     def run(store: Store, values: Record) -> list[Record]:
+        fixed = detail_kwargs(values) if callable(detail_kwargs) else detail_kwargs
+        kwargs = dict(fixed or {})
+        for name, checker in (detail_from or {}).items():
+            kwargs[name] = checker(values[name]) if checker is not None else values[name]
         return detail_list(
             store,
             f"{table}|{order}",
             detail,
             _resolve_filters(declared, values),
+            detail_kwargs=kwargs,
             detail_store=detail_store,
         )
 
@@ -185,13 +202,22 @@ def row_lister(
     *,
     group: OptText = None,
     limit: int | None = None,
+    derive: Callable[[Record, Any], None] | None = None,
 ) -> Callable[..., list[Record]]:
-    """Declare a row list function; see the declaration note above."""
+    """Declare a row list function; see the declaration note above.
+
+    ``derive`` is the per-row derived-fields step the hand-written
+    wrappers ran after the query: it receives each row and the
+    declared day (parsed from the ``day`` filter's parameter after
+    the query, today when omitted; ``None`` when no day is declared)
+    and adds its fields in place.
+    """
     table, order, params = _lister_spec(spec)
     declared = _declared_filters(filters)
+    day_param = next((entry[1] for entry in declared if entry[0] == "day"), None)
 
     def run(store: Store, values: Record) -> list[Record]:
-        return row_list(
+        rows = row_list(
             store,
             f"{table}|{order}",
             columns,
@@ -199,6 +225,14 @@ def row_lister(
             group=group,
             limit=limit,
         )
+        if derive is not None:
+            day = None
+            if day_param is not None:
+                raw = values[day_param]
+                day = parse_date(raw, day_param) if raw is not None else date.today()
+            for entry in rows:
+                derive(entry, day)
+        return rows
 
     return _lister(run, params, declared)
 

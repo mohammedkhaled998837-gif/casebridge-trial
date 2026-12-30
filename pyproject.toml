@@ -53,5 +53,11 @@ strict = true
 python_version = "3.10"
 files = "src/casebridge"
 
+# sentry-sdk is an optional extra, not installed in CI or the dev
+# environment; errortracking.py imports it lazily and handles its absence.
+[[tool.mypy.overrides]]
+module = ["sentry_sdk", "sentry_sdk.*"]
+ignore_missing_imports = true
+
 [tool.setuptools.dynamic]
 version = { attr = "casebridge.__version__" }

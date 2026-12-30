@@ -13,7 +13,7 @@ never summaries, categories per person, or references.
 from datetime import date
 from typing import Any
 
-from . import helpers, validation
+from . import helpers, listing, validation
 from .entries import Conn, OptText, Record, Row, StrList
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -63,7 +63,9 @@ def log_incident(
     severity, summary = helpers.choice_text(
         severity, "severity", validation.SAFEGUARDING_SEVERITIES, summary, "summary", max_len=2000
     )
-    reported = validation.parse_date(reported_on, "reported_on")
+    reported = validation.require_not_future(
+        validation.parse_date(reported_on, "reported_on"), "reported_on"
+    )
     due = validation.parse_date(due_on, "due_on")
     if due < reported:
         raise ValidationError("due_on must not be before reported_on")
@@ -199,8 +201,9 @@ def transition_incident(
         referral_on = incident["external_referral_on"]
         referral = incident["external_referral"]
         if external_referral_on is not None:
-            referral_on = validation.parse_date(
-                external_referral_on, "external_referral_on"
+            referral_on = validation.require_not_future(
+                validation.parse_date(external_referral_on, "external_referral_on"),
+                "external_referral_on",
             ).isoformat()
             referral = 1
         closed = incident["closed_on"]
@@ -210,7 +213,9 @@ def transition_incident(
                 outcome, "outcome", validation.SAFEGUARDING_OUTCOMES
             )
             closed = (
-                validation.parse_date(closed_on, "closed_on").isoformat()
+                validation.require_not_future(
+                    validation.parse_date(closed_on, "closed_on"), "closed_on"
+                ).isoformat()
                 if closed_on is not None
                 else date.today().isoformat()
             )
@@ -241,9 +246,8 @@ def transition_incident(
         return helpers.row_dict(helpers.get_row(conn, "safeguarding_incidents", incident_id))
 
 
-def safeguarding_report(store: Store, *, as_of: object = None) -> Record:
+def _safeguarding_report_body(store: Store, day: date) -> Record:
     """Aggregate counts only; safe for board/funder reporting."""
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
     conn = store.conn
     by_status = helpers.group_counts(conn, "status", "safeguarding_incidents")
     open_by_severity = helpers.group_counts(
@@ -266,6 +270,9 @@ def safeguarding_report(store: Store, *, as_of: object = None) -> Record:
         "unassigned_open": unassigned,
         "external_referrals": external,
     }
+
+
+safeguarding_report = listing.report_maker(_safeguarding_report_body)
 
 
 def escalations(

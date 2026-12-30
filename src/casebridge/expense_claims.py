@@ -22,6 +22,7 @@ def expense_detail(
 ) -> Record:
     claim = helpers.row_dict(helpers.get_row(conn, "client_expense_claims", claim_id))
     day = as_of or date.today()
+    helpers.present_payment_as_of(claim, day)
     claim["age_days"] = (day - date.fromisoformat(str(claim["expense_on"]))).days
     claim["stale"] = bool(claim["status"] == "submitted" and claim["age_days"] > 14)
     claim["receipt_missing"] = bool(
@@ -52,8 +53,9 @@ def submit_expense_claim(
         amount_cents, "amount_cents", minimum=1, maximum=1_000_000_000
     )
     category = validation.require_choice(category, "category", EXPENSE_CATEGORIES)
-    expense = (
-        validation.parse_date(expense_on, "expense_on") if expense_on is not None else date.today()
+    expense = validation.require_not_future(
+        validation.parse_date(expense_on, "expense_on") if expense_on is not None else date.today(),
+        "expense_on",
     )
     receipt_ref = validation.optional_text(receipt_ref, "receipt_ref", max_len=120)
     note = validation.optional_text(note, "note")
@@ -105,6 +107,7 @@ def decide_expense_claim(
     actor, decision, day, note = helpers.transition_inputs(
         actor, decision, ("approved", "rejected"), on, note, "decision/on/note"
     )
+    day = validation.require_not_future(day, "on")
     if decision == "rejected" and not note:
         raise ValidationError("rejecting an expense claim needs a note")
     with store.write() as conn:
@@ -139,7 +142,7 @@ def decide_expense_claim(
 
 def pay_expense_claim(store: Store, actor: str, claim_id: int, *, on: object = None) -> Record:
     actor = helpers.require_actor(actor)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(validation.as_of_day(on, "on"), "on")
     with store.write() as conn:
         claim = helpers.fetch_status(
             conn, "client_expense_claims", claim_id, "approved", "expense claim", "; cannot pay it"
@@ -147,7 +150,12 @@ def pay_expense_claim(store: Store, actor: str, claim_id: int, *, on: object = N
         if claim["decided_on"] and day < date.fromisoformat(str(claim["decided_on"])):
             raise ValidationError("payment date cannot precede the approval date")
         helpers.update_fields(
-            conn, "client_expense_claims", claim_id, status="paid", paid_on=day.isoformat()
+            conn,
+            "client_expense_claims",
+            claim_id,
+            status="paid",
+            paid_on=day.isoformat(),
+            payment_reversed_on=None,
         )
         helpers.audit(
             conn, actor, "disbursements.expense.paid", "client_expense_claims", claim_id, ""
@@ -301,14 +309,23 @@ def reverse_expense_decision(store: Store, actor: str, claim_id: int, *, reason:
         return expense_detail(conn, claim_id)
 
 
-def reverse_expense_payment(store: Store, actor: str, claim_id: int, *, reason: str) -> Record:
+def reverse_expense_payment(
+    store: Store, actor: str, claim_id: int, *, reason: str, on: object = None
+) -> Record:
     actor, reason = helpers.actor_text(actor, reason, "reason", 1000)
+    day = validation.require_not_future(validation.as_of_day(on, "on"), "on")
     with store.write() as conn:
         claim = helpers.get_row(conn, "client_expense_claims", claim_id)
         if claim["status"] != "paid":
             raise RuleError(f"expense claim {claim_id} is {claim['status']}; not paid")
+        if claim["paid_on"] and day < date.fromisoformat(str(claim["paid_on"])):
+            raise ValidationError("reversal date cannot precede the payment date")
         helpers.update_fields(
-            conn, "client_expense_claims", claim_id, status="approved", paid_on=None
+            conn,
+            "client_expense_claims",
+            claim_id,
+            status="approved",
+            payment_reversed_on=day.isoformat(),
         )
         helpers.audit(
             conn,

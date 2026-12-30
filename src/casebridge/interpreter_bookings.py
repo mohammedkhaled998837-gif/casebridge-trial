@@ -126,9 +126,7 @@ def transition_agency(
         return agency_detail(conn, agency_id)
 
 
-def booking_detail(conn: Conn, booking_id: int, *, as_of: datetime | None = None) -> Record:
-    moment = as_of or datetime.now(timezone.utc)
-    booking = helpers.row_dict(helpers.get_row(conn, "agency_interpreter_bookings", booking_id))
+def _booking_flags(conn: Conn, booking: Record, moment: datetime, booking_id: int) -> None:
     agency = helpers.get_row(conn, "interpreter_agencies", int(booking["agency_id"]))
     booking["agency_code"] = str(agency["code"])
     starts = datetime.fromisoformat(str(booking["starts_at"]))
@@ -140,7 +138,11 @@ def booking_detail(conn: Conn, booking_id: int, *, as_of: datetime | None = None
         ),
         past_unresolved=bool(booking["status"] in ("requested", "confirmed") and ends < moment),
     )
-    return booking
+
+
+booking_detail = listing.detail_maker(
+    "agency_interpreter_bookings", _booking_flags, id_name="booking_id", moment=True
+)
 
 
 def _estimate_cost(hourly_rate_cents: int, starts: datetime, ends: datetime) -> int:

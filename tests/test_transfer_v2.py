@@ -42,7 +42,7 @@ def test_export_import_round_trip_includes_waitlist_and_rules(clinic, tmp_path):
     )
 
     bundle = transfer.export_bundle(store)
-    assert bundle["schema_version"] == 44
+    assert bundle["schema_version"] == 46
     assert len(bundle["tables"]["deadline_rules"]) == 1
     assert len(bundle["tables"]["waitlist_entries"]) == 1
     assert len(bundle["tables"]["deadlines"]) == 3

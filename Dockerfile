@@ -18,8 +18,14 @@ RUN pip install --no-cache-dir . \
 USER casebridge
 VOLUME ["/data"]
 
+# Health refuses to assume a default country, so the country is a
+# required variable the user sets; without it the check says so
+# plainly instead of the container staying unhealthy with no reason.
 HEALTHCHECK --interval=60s --timeout=10s --retries=3 \
-    CMD casebridge --db /data/clinic.db health > /dev/null || exit 1
+    CMD if [ -z "$CASEBRIDGE_COUNTRY" ]; then \
+        echo "CASEBRIDGE_COUNTRY is required: set it to your country" \
+            "(no default country is assumed)" >&2; exit 1; fi; \
+        casebridge --db /data/clinic.db --country "$CASEBRIDGE_COUNTRY" health
 
 ENTRYPOINT ["casebridge", "--db", "/data/clinic.db"]
 CMD ["health"]

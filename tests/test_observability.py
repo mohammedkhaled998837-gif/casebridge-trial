@@ -15,7 +15,7 @@ def test_health_reports_ok_with_aggregate_counts(clinic):
     result = observability.health(clinic["store"])
     assert result["status"] == "ok"
     assert result["integrity"] == "ok"
-    assert result["schema_version"] == result["expected_schema_version"] == 44
+    assert result["schema_version"] == result["expected_schema_version"] == 46
     assert result["counts"]["matters"] == 1
     assert result["counts"]["persons"] == 1
     assert result["problems"] == []
@@ -210,3 +210,24 @@ def test_health_key_set_and_order_snapshot(clinic):
     assert keys[-1] == "problems"
     digest = hashlib.sha256("\n".join(keys).encode()).hexdigest()
     assert digest == "6bf7b0f83ef54d2578410a7ace835e639daa2fe67e44e8ca90231a6b0ab27ce7"
+
+
+def test_health_without_setup_says_not_set_up_yet(tmp_path, capsys):
+    """First command on a fresh install: no country chosen yet.
+
+    Health must not assume a default country, and must not fail
+    with the sourced-settings refusal. It says setup has not been
+    done, names the first step, and returns the documented
+    setup_required code with exit 2.
+    """
+    db = str(tmp_path / "clinic.db")
+    assert main(["--db", db, "--json", "health"]) == 2
+    captured = capsys.readouterr()
+    payload = json.loads(captured.err.strip().splitlines()[-1])
+    assert payload["error"] == "setup_required"
+    assert "not set up yet" in payload["message"]
+    assert "--country" in payload["message"]
+    assert "country must name" not in payload["message"]
+    # Naming the country (the setup step) makes health answer.
+    assert main(["--db", db, "--country", "United Kingdom", "--json", "health"]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "ok"

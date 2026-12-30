@@ -14,7 +14,7 @@ from .errors import ConflictError, RuleError, StateError
 from .store import Store
 
 FRAMEWORK_STATUSES: tuple[str, ...] = ("draft", "active", "retired")
-CRITERION_CATEGORIES = tuple(
+CRITERION_CATEGORIES: tuple[str, ...] = tuple(
     "governance casework_quality access people finance safeguarding data_protection other".split()
 )
 CYCLE_STATUSES: tuple[str, ...] = tuple(

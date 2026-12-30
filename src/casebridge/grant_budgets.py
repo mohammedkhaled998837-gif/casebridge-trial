@@ -8,7 +8,7 @@ from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
 
-def _spent_cents(conn: Conn, grant_id: int, category: OptText = None) -> int:
+def _spent_cents(conn: Conn, grant_id: int, category: OptText = None, as_of: OptText = None) -> int:
     sql = (
         "SELECT COALESCE(SUM(amount_cents), 0) FROM grant_expenses"
         " WHERE grant_id = ? AND voided = 0"
@@ -17,6 +17,10 @@ def _spent_cents(conn: Conn, grant_id: int, category: OptText = None) -> int:
     if category is not None:
         sql += " AND category = ?"
         params.append(category)
+    if as_of is not None:
+        # A period report counts only what had happened by its day.
+        sql += " AND spent_on <= ?"
+        params.append(as_of)
     return int(conn.execute(sql, params).fetchone()[0])
 
 

@@ -119,6 +119,7 @@ def record_check(
     actor, outcome, day, missing_items = helpers.transition_inputs(
         actor, outcome, OUTCOMES, checked_on, missing_items, "outcome/checked_on/missing_items"
     )
+    validation.require_not_future(day, "checked_on")
     note = validation.optional_text(note, "note")
     if outcome == "pass" and missing_items:
         raise ValidationError("a passing check cannot list missing items")

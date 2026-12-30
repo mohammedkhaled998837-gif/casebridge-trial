@@ -44,6 +44,22 @@ def funding_report(
     for programme in list_programmes(store, include_inactive=True):
         grants = list_grants(store, programme_id=int(programme["id"]), as_of=day)
         live = [g for g in grants if g["status"] in ("awarded", "active")]
+        # Programme spent comes from the same as_of-bounded grant rows,
+        # never a separate all-time sum: a June report must not count
+        # a December expense.
+        spent_by_currency: dict[str, int] = {}
+        for g in grants:
+            spent_by_currency[g["currency"]] = spent_by_currency.get(g["currency"], 0) + int(
+                g["spent_cents"]
+            )
+        for currency in programme.get("spent_by_currency", {}):
+            spent_by_currency.setdefault(currency, 0)
+        mixed = len(spent_by_currency) > 1
+        spent_cents = None if mixed else sum(spent_by_currency.values())
+        remaining_by_currency = {
+            currency: programme.get("awarded_by_currency", {}).get(currency, 0) - cents
+            for currency, cents in spent_by_currency.items()
+        }
         programmes.append(
             {
                 "programme_id": programme["id"],
@@ -54,10 +70,10 @@ def funding_report(
                 "awarded_cents": programme["awarded_cents"],
                 "awarded_by_currency": programme.get("awarded_by_currency", {}),
                 "currencies_mixed": programme.get("currencies_mixed", False),
-                "spent_cents": programme["spent_cents"],
-                "spent_by_currency": programme.get("spent_by_currency", {}),
-                "remaining_cents": programme["remaining_cents"],
-                "remaining_by_currency": programme.get("remaining_by_currency", {}),
+                "spent_cents": spent_cents,
+                "spent_by_currency": spent_by_currency,
+                "remaining_cents": (None if mixed else programme["awarded_cents"] - spent_cents),
+                "remaining_by_currency": remaining_by_currency,
                 "volunteer_hours": round(int(programme["volunteer_minutes"]) / 60, 2),
                 "grants": [
                     {

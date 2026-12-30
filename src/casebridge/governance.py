@@ -81,23 +81,20 @@ def retire_board_member(store: Store, actor: str, member_id: int) -> entries.Rec
         return audit_row(conn, actor, "governance.member_retire", "board_members", member_id)
 
 
-def list_board_members(
-    store: Store, *, include_inactive: bool = False, as_of: object = None
-) -> list[entries.Record]:
-    members = listing.row_list(
-        store,
-        "board_members|role, full_name",
-        "*",
-        (("day", as_of), ("unless", "active = 1", include_inactive)),
+def _derive_board_member(member: entries.Record, day: date) -> None:
+    term_ends = member["term_ends_on"]
+    member["term_expired"] = bool(term_ends and term_ends < day.isoformat())
+    member["term_ends_within_90d"] = bool(
+        term_ends and day.isoformat() <= term_ends <= (day + timedelta(days=90)).isoformat()
     )
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
-    for member in members:
-        term_ends = member["term_ends_on"]
-        member["term_expired"] = bool(term_ends and term_ends < day.isoformat())
-        member["term_ends_within_90d"] = bool(
-            term_ends and day.isoformat() <= term_ends <= (day + timedelta(days=90)).isoformat()
-        )
-    return members
+
+
+list_board_members = listing.row_lister(
+    "board_members|role, full_name|include_inactive:bool=False as_of:object",
+    "*",
+    "day;unless:include_inactive:active = 1",
+    derive=_derive_board_member,
+)
 
 
 def schedule_meeting(
@@ -346,26 +343,21 @@ def schedule_series(
     return {"created_meeting_ids": created, "created": len(created), "skipped": skipped}
 
 
-def list_meetings(
-    store: Store, *, status: entries.OptText = None, kind: entries.OptText = None
-) -> list[entries.Record]:
-    meetings = listing.row_list(
-        store,
-        "governance_meetings m|m.starts_at",
-        "m.*, (SELECT COUNT(*) FROM meeting_attendance a "
-        "WHERE a.meeting_id = m.id AND a.attendance = 'present') AS present_count, "
-        "(SELECT COUNT(*) FROM governance_decisions d WHERE d.meeting_id = m.id) "
-        "AS decision_count",
-        (
-            ("choice", "status", status, validation.MEETING_STATUSES),
-            ("choice", "kind", kind, validation.MEETING_KINDS),
-        ),
+def _derive_meeting(meeting: entries.Record, _day: None) -> None:
+    meeting["quorate"] = helpers.row_int(meeting, "present_count") >= helpers.row_int(
+        meeting, "quorum_required"
     )
-    for meeting in meetings:
-        meeting["quorate"] = helpers.row_int(meeting, "present_count") >= helpers.row_int(
-            meeting, "quorum_required"
-        )
-    return meetings
+
+
+list_meetings = listing.row_lister(
+    "governance_meetings m|m.starts_at|status:str? kind:str?",
+    "m.*, (SELECT COUNT(*) FROM meeting_attendance a "
+    "WHERE a.meeting_id = m.id AND a.attendance = 'present') AS present_count, "
+    "(SELECT COUNT(*) FROM governance_decisions d WHERE d.meeting_id = m.id) "
+    "AS decision_count",
+    ("choice:status;choice:kind", validation.MEETING_STATUSES, validation.MEETING_KINDS),
+    derive=_derive_meeting,
+)
 
 
 def update_board_member(

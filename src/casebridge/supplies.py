@@ -37,9 +37,7 @@ def _stock(conn: Conn, item_id: int) -> int:
     return total
 
 
-def item_detail(conn: Conn, item_id: int, *, as_of: date | None = None) -> Record:
-    day = as_of or date.today()
-    item = helpers.row_dict(helpers.get_row(conn, "supply_items", item_id))
+def _item_flags(conn: Conn, item: Record, day: date, item_id: int) -> None:
     item["stock_on_hand"] = _stock(conn, item_id)
     item["below_reorder"] = bool(
         item["status"] == "active" and int(item["stock_on_hand"]) <= int(item["reorder_level"])
@@ -70,7 +68,9 @@ def item_detail(conn: Conn, item_id: int, *, as_of: date | None = None) -> Recor
     item["days_of_stock_left"] = (
         round(int(item["stock_on_hand"]) / (recent_issue / 30), 1) if recent_issue else None
     )
-    return item
+
+
+item_detail = listing.detail_maker("supply_items", _item_flags, id_name="item_id")
 
 
 def add_item(

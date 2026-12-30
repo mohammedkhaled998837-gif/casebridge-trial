@@ -68,7 +68,7 @@ def test_early_v43_database_missing_columns_heals_on_open(tmp_path):
     store.close()
     healed = Store(path)
     try:
-        assert healed.conn.execute("PRAGMA user_version").fetchone()[0] == 44
+        assert healed.conn.execute("PRAGMA user_version").fetchone()[0] == 46
         # Rows survive; missing choices take the historical values.
         array = solar_arrays.list_arrays(healed)[0]
         assert array["code"] == "PV-1"

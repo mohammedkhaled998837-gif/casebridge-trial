@@ -54,9 +54,7 @@ def _band(days_remaining: int, offsets: list[int]) -> str:
     return "watch"
 
 
-def entry_detail(conn: Conn, entry_id: int, *, as_of: date | None = None) -> Record:
-    entry = helpers.row_dict(helpers.get_row(conn, "limitation_entries", entry_id))
-    day = as_of or date.today()
+def _entry_flags(conn: Conn, entry: Record, day: date, entry_id: int) -> None:
     key = date.fromisoformat(str(entry["key_date"]))
     offsets = [int(p) for p in str(entry["warning_days"]).split(",") if p]
     entry["warning_offsets"] = offsets
@@ -81,7 +79,9 @@ def entry_detail(conn: Conn, entry_id: int, *, as_of: date | None = None) -> Rec
         and day >= window_opened
         and (not acks or date.fromisoformat(str(acks[-1]["acknowledged_on"])) < window_opened)
     )
-    return entry
+
+
+entry_detail = listing.detail_maker("limitation_entries", _entry_flags, id_name="entry_id")
 
 
 def add_entry(

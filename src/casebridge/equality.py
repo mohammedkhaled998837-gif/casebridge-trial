@@ -10,7 +10,6 @@ population benchmarks to surface under-representation for action.
 """
 
 from datetime import date
-from typing import Any
 
 from . import entries, helpers, listing, validation
 from .audit_tail import audit_row
@@ -136,14 +135,12 @@ def show_profile(store: Store, actor: str, profile_id: object) -> entries.Record
         return helpers.row_dict(row)
 
 
-def list_profiles(store: Store, *, consent_status: object = None) -> list[entries.Record]:
-    """Metadata only: consent posture, never characteristics in bulk."""
-    return listing.row_list(
-        store,
-        "equality_profiles|id",
-        "id, person_id, consent_status, consent_on, created_at, updated_at",
-        (("choice", "consent_status", consent_status, CONSENT_STATUSES),),
-    )
+# Metadata only: consent posture, never characteristics in bulk.
+list_profiles = listing.row_lister(
+    "equality_profiles|id|consent_status:object",
+    "id, person_id, consent_status, consent_on, created_at, updated_at",
+    ("choice:consent_status", CONSENT_STATUSES),
+)
 
 
 def set_benchmark(
@@ -260,28 +257,20 @@ def transition_action(
         )
 
 
-def list_actions(
-    store: Store, *, status: object = None, as_of: object = None
-) -> list[entries.Record]:
-    day = validation.as_of_day(as_of)
-    sql = "SELECT * FROM equality_actions"
-    params: list[Any] = []
-    if status is not None:
-        sql += " WHERE status = ?"
-        params.append(validation.require_choice(status, "status", ACTION_STATUSES))
-    rows = helpers.query_dicts(
-        store.conn, sql + " ORDER BY due_on IS NULL, due_on, id", tuple(params)
+def _derive_action(entry: entries.Record, day: date) -> None:
+    entry["overdue"] = bool(
+        entry["status"] in ("open", "in_progress")
+        and entry["due_on"]
+        and entry["due_on"] < day.isoformat()
     )
-    result = []
-    for row in rows:
-        entry = row
-        entry["overdue"] = bool(
-            entry["status"] in ("open", "in_progress")
-            and entry["due_on"]
-            and entry["due_on"] < day.isoformat()
-        )
-        result.append(entry)
-    return result
+
+
+list_actions = listing.row_lister(
+    "equality_actions|due_on IS NULL, due_on, id|status:object as_of:object",
+    "*",
+    ("day;choice:status", ACTION_STATUSES),
+    derive=_derive_action,
+)
 
 
 def equality_report(store: Store, *, small_cell_threshold: object) -> entries.Record:

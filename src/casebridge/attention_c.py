@@ -21,7 +21,8 @@ from . import (
     vehicle_pool,
     visitor_log,
 )
-from .attention_common import Item, item_adder
+from .attention_common import ItemAdder
+from .makers import attention_maker
 from .store import Store
 
 
@@ -39,11 +40,7 @@ def _moment(day: date) -> datetime:
 
 
 # Round 18: Round-18 attention items: transport, lone working, agency, waste.
-def interpreters_transport_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _interpreters_transport_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     moment = _moment(day)
 
     lone = lone_working.lone_work_report(store, as_of=moment)
@@ -112,15 +109,13 @@ def interpreters_transport_attention(store: Store, day: date) -> list[Item]:
             f" {entry['scheduled_on']}",
             helpers.row_int(entry, "collection_id"),
         )
-    return items
+
+
+interpreters_transport_attention = attention_maker(_interpreters_transport_attention_body)
 
 
 # Round 19: Round-19 attention items: translation, archive, vehicles, adjustments.
-def translation_archive_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _translation_archive_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     translation = translation_jobs.translation_report(store, as_of=day)
     for entry in translation["overdue"]:
         add.medium(
@@ -179,15 +174,13 @@ def translation_archive_attention(store: Store, day: date) -> list[Item]:
             "adjustments",
             f"{adjustments['totals']['requested']} adjustment request(s) await a decision",
         )
-    return items
+
+
+translation_archive_attention = attention_maker(_translation_archive_attention_body)
 
 
 # Round 20: Round-20 attention items: visitors, post room, first aid, utilities.
-def visitors_utilities_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _visitors_utilities_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     end_of_day = datetime.combine(day, time(23, 59, 59), tzinfo=timezone.utc)
     visitors = visitor_log.visitor_report(store, as_of=end_of_day)
     for entry in visitors["overstayed"]:
@@ -240,15 +233,13 @@ def visitors_utilities_attention(store: Store, day: date) -> list[Item]:
         )
     if utils["totals"]["disputed_bills"]:
         add.low("utilities", f"{utils['totals']['disputed_bills']} utility bill(s) under dispute")
-    return items
+
+
+visitors_utilities_attention = attention_maker(_visitors_utilities_attention_body)
 
 
 # Round 21: Round-21 attention items: fire, cleaning, helpdesk, PPE.
-def fire_cleaning_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _fire_cleaning_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     fire = fire_safety.fire_report(store, as_of=day)
     for entry in fire["out_of_service"]:
         add.high(
@@ -329,4 +320,6 @@ def fire_cleaning_attention(store: Store, day: date) -> list[Item]:
                 f" at/below reorder {entry['reorder_level']}",
                 helpers.row_int(entry, "item_id"),
             )
-    return items
+
+
+fire_cleaning_attention = attention_maker(_fire_cleaning_attention_body)

@@ -54,7 +54,7 @@ def _grant_flags(conn: Conn, grant: Record, day: date, grant_id: int) -> None:
         conn, "grant_budgets WHERE grant_id = ? ORDER BY category", (grant_id,)
     )
     for line in budgets:
-        line["spent_cents"] = _spent_cents(conn, grant_id, line["category"])
+        line["spent_cents"] = _spent_cents(conn, grant_id, line["category"], as_of=day.isoformat())
         line["remaining_cents"] = int(line["allocated_cents"]) - line["spent_cents"]
         line["spent_percent"] = (
             round(100 * line["spent_cents"] / int(line["allocated_cents"]), 1)
@@ -64,7 +64,7 @@ def _grant_flags(conn: Conn, grant: Record, day: date, grant_id: int) -> None:
     grant["budget_lines"] = budgets
     grant["allocated_cents"] = sum(int(b["allocated_cents"]) for b in budgets)
     grant["unallocated_cents"] = int(grant["amount_cents"]) - grant["allocated_cents"]
-    grant["spent_cents"] = _spent_cents(conn, grant_id)
+    grant["spent_cents"] = _spent_cents(conn, grant_id, as_of=day.isoformat())
     grant["remaining_cents"] = int(grant["amount_cents"]) - grant["spent_cents"]
     grant["spent_percent"] = (
         round(100 * grant["spent_cents"] / int(grant["amount_cents"]), 1)
@@ -72,7 +72,9 @@ def _grant_flags(conn: Conn, grant: Record, day: date, grant_id: int) -> None:
         else None
     )
     grant["expense_count"] = helpers.row_count(
-        conn, "grant_expenses WHERE grant_id = ? AND voided = 0", (grant_id,)
+        conn,
+        "grant_expenses WHERE grant_id = ? AND voided = 0 AND spent_on <= ?",
+        (grant_id, day.isoformat()),
     )
     # Burn rate over the elapsed grant period and projected exhaustion.
     grant["days_remaining"] = None
@@ -96,11 +98,13 @@ def _grant_flags(conn: Conn, grant: Record, day: date, grant_id: int) -> None:
         )
     payments = conn.execute(
         "SELECT COALESCE(SUM(amount_cents), 0) AS scheduled,"
-        " COALESCE(SUM(CASE WHEN received_on IS NOT NULL THEN amount_cents END), 0)"
+        " COALESCE(SUM(CASE WHEN received_on IS NOT NULL"
+        " AND received_on <= ? THEN amount_cents END), 0)"
         " AS received,"
-        " SUM(CASE WHEN received_on IS NULL AND due_on < ? THEN 1 ELSE 0 END) AS overdue"
+        " SUM(CASE WHEN (received_on IS NULL OR received_on > ?) AND due_on < ?"
+        " THEN 1 ELSE 0 END) AS overdue"
         " FROM grant_payments WHERE grant_id = ?",
-        (day.isoformat(), grant_id),
+        (day.isoformat(), day.isoformat(), day.isoformat(), grant_id),
     ).fetchone()
     grant["payments_scheduled_cents"] = int(payments["scheduled"])
     grant["payments_received_cents"] = int(payments["received"])
@@ -156,11 +160,21 @@ def add_grant(
         if not programme["active"]:
             raise RuleError(f"programme {programme_id} is inactive")
         if reference:
-            duplicate = conn.execute(
-                "SELECT id FROM grants WHERE lower(funder) = lower(?)"
-                " AND lower(reference) = lower(?)",
-                (funder, reference),
-            ).fetchone()
+            # Python identity keys, not SQLite lower(): lower() folds
+            # ASCII only, so one grant could be recorded twice when the
+            # funder or reference is copied with a non-ASCII case change.
+            duplicate = next(
+                (
+                    row
+                    for row in conn.execute(
+                        "SELECT id, funder, reference FROM grants WHERE reference != ''"
+                    ).fetchall()
+                    if validation.identity_key(row["funder"]) == validation.identity_key(funder)
+                    and validation.identity_key(row["reference"])
+                    == validation.identity_key(reference)
+                ),
+                None,
+            )
             if duplicate:
                 raise RuleError(
                     f"grant reference '{reference}' from {funder} already recorded"

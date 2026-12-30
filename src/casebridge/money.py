@@ -34,11 +34,20 @@ CURRENCY_EXPONENTS.update(
 CURRENCY_EXPONENTS.update(dict.fromkeys("BHD IQD JOD KWD LYD OMR TND".split(), 3))
 
 
+def normalise_currency(currency: str = "") -> str:
+    """A currency code as stored and compared: trimmed, upper case.
+
+    Empty stays empty: no currency chosen is a state the caller
+    names, never a code this helper invents.
+    """
+    return (currency or "").strip().upper()
+
+
 def currency_exponent(currency: str = "") -> int:
     """ISO 4217 minor-unit exponent; unchosen currency keeps the
     two-place entry convention until the clinic chooses one, and an
     unknown code is refused naming it instead of guessed."""
-    code = (currency or "").strip().upper()
+    code = normalise_currency(currency)
     if not code:
         return 2
     if code not in CURRENCY_EXPONENTS:
@@ -50,18 +59,28 @@ def currency_exponent(currency: str = "") -> int:
     return CURRENCY_EXPONENTS[code]
 
 
+def _minor_text(minor_units: int, exponent: int, *, grouped: bool) -> str:
+    """Minor units as decimal text at ``exponent`` places.
+
+    The one rendering both money formatters share: grouped with
+    thousands commas for display, plain for entry fields that must
+    parse back unchanged.
+    """
+    sign = "-" if minor_units < 0 else ""
+    whole, frac = divmod(abs(minor_units), 10**exponent)
+    whole_text = f"{whole:,}" if grouped else str(whole)
+    if exponent == 0:
+        return f"{sign}{whole_text}"
+    return f"{sign}{whole_text}.{frac:0{exponent}d}"
+
+
 def format_money(minor_units: int, currency: str = "") -> str:
     """Integer minor units as a hand-checkable amount in the clinic's
     chosen ISO 4217 currency; no currency chosen = say so, no guess."""
-    currency = (currency or "").strip().upper()
+    currency = normalise_currency(currency)
     if not currency:
         return f"{minor_units} minor units (choose clinic currency)"
-    exponent = currency_exponent(currency)
-    sign = "-" if minor_units < 0 else ""
-    whole, frac = divmod(abs(minor_units), 10**exponent)
-    if exponent == 0:
-        return f"{sign}{whole:,} {currency}"
-    return f"{sign}{whole:,}.{frac:0{exponent}d} {currency}"
+    return f"{_minor_text(minor_units, currency_exponent(currency), grouped=True)} {currency}"
 
 
 def format_entry_money(minor_units: int, currency: str = "") -> str:
@@ -69,12 +88,7 @@ def format_entry_money(minor_units: int, currency: str = "") -> str:
     back unchanged: no thousands commas, no currency suffix, fraction
     at the currency's ISO 4217 exponent. A form field prefilled with
     this value resaves to the same stored amount in any currency."""
-    exponent = currency_exponent(currency)
-    sign = "-" if minor_units < 0 else ""
-    whole, frac = divmod(abs(minor_units), 10**exponent)
-    if exponent == 0:
-        return f"{sign}{whole}"
-    return f"{sign}{whole}.{frac:0{exponent}d}"
+    return _minor_text(minor_units, currency_exponent(currency), grouped=False)
 
 
 def parse_money_minor(raw: str, field: str = "amount_cents", currency: str = "") -> int:
@@ -103,7 +117,7 @@ def parse_money_minor(raw: str, field: str = "amount_cents", currency: str = "")
         raise ValueError(
             f"{field} must be whole units like 75 or an exact decimal "
             f"amount with {places} decimal places for "
-            f"{(currency or 'the chosen currency').strip().upper()} "
+            f"{normalise_currency(currency) if currency else 'THE CHOSEN CURRENCY'} "
             f"(no commas), not {raw!r}"
         )
     sign: str = match.group(1)

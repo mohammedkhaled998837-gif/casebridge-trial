@@ -112,36 +112,25 @@ def transition_recommendation(
         )
 
 
-def list_recommendations(
-    store: Store,
-    *,
-    panel_id: int | None = None,
-    status: entries.OptText = None,
-    as_of: object = None,
-) -> list[entries.Record]:
-    recs = listing.row_list(
-        store,
-        "panel_recommendations|proposed_on, id",
-        "*",
-        (
-            ("day", as_of),
-            ("parent", "panel_id", panel_id, "involvement_panels"),
-            ("choice", "status", status, tuple(RECOMMENDATION_TRANSITIONS)),
+def _derive_recommendation(rec: entries.Record, day: date) -> None:
+    rec.update(
+        overdue=bool(
+            rec["status"] in ("accepted", "in_progress")
+            and rec["due_on"]
+            and rec["due_on"] < day.isoformat()
         ),
+        unanswered_days=(day - date.fromisoformat(str(rec["proposed_on"]))).days
+        if rec["status"] == "proposed"
+        else None,
     )
-    day = validation.optional_date(as_of, "as_of") or date.today()
-    for rec in recs:
-        rec.update(
-            overdue=bool(
-                rec["status"] in ("accepted", "in_progress")
-                and rec["due_on"]
-                and rec["due_on"] < day.isoformat()
-            ),
-            unanswered_days=(day - date.fromisoformat(str(rec["proposed_on"]))).days
-            if rec["status"] == "proposed"
-            else None,
-        )
-    return recs
+
+
+list_recommendations = listing.row_lister(
+    "panel_recommendations|proposed_on, id|panel_id:int? status:str? as_of:object",
+    "*",
+    ("day;parent:panel_id:involvement_panels;choice:status", tuple(RECOMMENDATION_TRANSITIONS)),
+    derive=_derive_recommendation,
+)
 
 
 def claim_expense(

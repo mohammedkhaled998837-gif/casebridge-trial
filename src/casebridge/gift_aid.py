@@ -145,7 +145,10 @@ def record_payment(
     note: str = "",
 ) -> entries.Record:
     actor, paid_cents = helpers.actor_int(actor, paid_cents, "paid_cents", 1, 1000000000)
-    day = validation.parse_date(paid_on, "paid_on") if paid_on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(paid_on, "paid_on") if paid_on is not None else date.today(),
+        "paid_on",
+    )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         claim = helpers.get_row(conn, "gift_aid_claims", claim_id)
@@ -194,19 +197,18 @@ def reject_claim(
         return audited(conn, actor, "gift_aid.reject", "gift_aid_claims", claim_id, claim_detail)
 
 
-def cancel_claim(store: Store, actor: str, claim_id: int, *, note: str) -> entries.Record:
-    actor, note = helpers.actor_text(actor, note, "note", 500)
-    with store.write() as conn:
-        claim = helpers.get_row(conn, "gift_aid_claims", claim_id)
-        if claim["status"] != "draft":
-            raise StateError(f"gift aid claim {claim_id} is {claim['status']}; cannot cancel")
-        _release(conn, claim_id)
-        conn.execute(
-            "UPDATE gift_aid_claims SET status = 'cancelled', note = ?, updated_at = ?"
-            " WHERE id = ?",
-            (note, helpers.now_iso(), claim_id),
-        )
-        return audited(conn, actor, "gift_aid.cancel", "gift_aid_claims", claim_id, claim_detail)
+def _cancel_claim_body(
+    conn: entries.Conn, claim: entries.Record, claim_id: int, note: str
+) -> tuple[entries.Record, str]:
+    if claim["status"] != "draft":
+        raise StateError(f"gift aid claim {claim_id} is {claim['status']}; cannot cancel")
+    _release(conn, claim_id)
+    return {"status": "cancelled", "note": note}, ""
+
+
+cancel_claim = listing.cancel_maker(
+    "gift_aid_claims", "gift_aid.cancel", claim_detail, _cancel_claim_body
+)
 
 
 list_claims = listing.detail_lister(

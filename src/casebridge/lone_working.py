@@ -27,11 +27,9 @@ def _parse(value: object, field: str) -> datetime:
     return validation.parse_datetime(value, field)
 
 
-def session_detail(
-    conn: entries.Conn, session_id: int, *, as_of: datetime | None = None
-) -> entries.Record:
-    moment = as_of or datetime.now(timezone.utc)
-    session = helpers.row_dict(helpers.get_row(conn, "lone_work_sessions", session_id))
+def _session_flags(
+    conn: entries.Conn, session: entries.Record, moment: datetime, session_id: int
+) -> None:
     session["staff_name"] = helpers.row_name(conn, "staff", session["staff_id"])
     session["buddy_name"] = helpers.row_name(conn, "staff", session["buddy_staff_id"])
     checkins = helpers.select_rows(
@@ -45,7 +43,11 @@ def session_detail(
         int((moment - expected).total_seconds() // 60) if session["overdue"] else 0
     )
     session["escalated"] = session["escalated_at"] is not None
-    return session
+
+
+session_detail = listing.detail_maker(
+    "lone_work_sessions", _session_flags, id_name="session_id", moment=True
+)
 
 
 def _checkin(

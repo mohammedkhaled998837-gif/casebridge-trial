@@ -9,26 +9,18 @@ battery backup keeps it in use but is reported, because the vent
 then depends on mains power alone. Location and defects detail
 never appear in reports."""
 
-from .entries import OptRecord, Record
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_gas_detectors_fire_dampers import SPECS
-
-
-def _derived(item: Record, latest: OptRecord) -> None:
-    active = item["status"] != "decommissioned"
-    item["angle_short"] = bool(
-        latest and active and int(latest["opening_angle_deg"]) < int(item["min_opening_angle_deg"])
-    )
-    item["battery_faulty"] = bool(latest and active and not int(latest["battery_ok"]))
-    item["override_failed"] = bool(latest and active and not int(latest["manual_override_ok"]))
-    item["obstructed"] = bool(latest and active and int(latest["obstruction_found"]))
-
 
 install(
     globals(),
     SPECS[2],
     LifecycleHooks(
-        derived=_derived,
+        derived_flags=(
+            "angle_short:opening_angle_deg<min_opening_angle_deg "
+            "battery_faulty:!battery_ok override_failed:!manual_override_ok "
+            "obstructed:obstruction_found"
+        ),
         record_rules=(
             "opening_angle_deg>=min_opening_angle_deg | a pass requires the opening angle at or "
             "above the floor\n"

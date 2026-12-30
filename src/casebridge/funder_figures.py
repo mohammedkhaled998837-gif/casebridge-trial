@@ -259,24 +259,15 @@ def transition_query(
         return helpers.row_dict(helpers.get_row(conn, "funder_report_queries", query_id))
 
 
-def list_queries(
-    store: Store, *, pack_id: object = None, status: object = None, as_of: object = None
-) -> list[Record]:
-    day = validation.optional_date(as_of, "as_of") or date.today()
-    sql = "SELECT * FROM funder_report_queries WHERE 1 = 1"
-    params: list[Any] = []
-    if pack_id is not None:
-        sql += " AND pack_id = ?"
-        params.append(pack_id)
-    if status is not None:
-        sql += " AND status = ?"
-        params.append(validation.require_choice(status, "status", QUERY_STATUSES))
-    rows = store.conn.execute(sql + " ORDER BY raised_on, id", params).fetchall()
-    result = []
-    for row in rows:
-        entry = helpers.row_dict(row)
-        entry["overdue"] = bool(
-            entry["status"] == "open" and entry["due_on"] and entry["due_on"] < day.isoformat()
-        )
-        result.append(entry)
-    return result
+def _derive_query(entry: Record, day: date) -> None:
+    entry["overdue"] = bool(
+        entry["status"] == "open" and entry["due_on"] and entry["due_on"] < day.isoformat()
+    )
+
+
+list_queries = listing.row_lister(
+    "funder_report_queries|raised_on, id|pack_id:object status:object as_of:object",
+    "*",
+    ("day;eq:pack_id;choice:status", QUERY_STATUSES),
+    derive=_derive_query,
+)

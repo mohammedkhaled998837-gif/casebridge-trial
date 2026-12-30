@@ -129,29 +129,22 @@ def add_item(
         return item_detail(conn, item_id, as_of=day)
 
 
-def assign_item(
-    store: Store, actor: str, item_id: int, *, assigned_staff_id: int
-) -> entries.Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        item = helpers.get_row(conn, "correspondence_items", item_id)
-        if item["status"] not in OPEN_STATUSES:
-            raise StateError(f"correspondence item {item_id} is {item['status']}")
-        staff = helpers.get_row(conn, "staff", assigned_staff_id)
-        if not staff["active"]:
-            raise RuleError(f"staff {assigned_staff_id} is inactive")
-        status = "assigned" if item["status"] == "logged" else item["status"]
-        helpers.update_audited(
-            conn,
-            actor,
-            "correspondence_items",
-            item_id,
-            "correspondence.assign",
-            assigned_staff_id=assigned_staff_id,
-            status=status,
-            audit_detail=f"staff={assigned_staff_id}",
-        )
-        return item_detail(conn, item_id)
+def _assign_item_body(
+    conn: entries.Conn, item: entries.Record, item_id: int, assigned_staff_id: int
+) -> tuple[entries.Record, str]:
+    if item["status"] not in OPEN_STATUSES:
+        raise StateError(f"correspondence item {item_id} is {item['status']}")
+    staff = helpers.get_row(conn, "staff", assigned_staff_id)
+    if not staff["active"]:
+        raise RuleError(f"staff {assigned_staff_id} is inactive")
+    status = "assigned" if item["status"] == "logged" else item["status"]
+    fields = {"assigned_staff_id": assigned_staff_id, "status": status}
+    return fields, f"staff={assigned_staff_id}"
+
+
+assign_item = listing.assign_maker(
+    "correspondence_items", "correspondence.assign", item_detail, _assign_item_body
+)
 
 
 def transition_item(

@@ -3,7 +3,7 @@
 from datetime import date
 
 from . import helpers, listing, validation
-from .entries import OptText, Record
+from .entries import Record
 from .errors import StateError, ValidationError
 from .store import Store
 
@@ -148,39 +148,26 @@ def record_training(
     )
 
 
-def list_trainings(
-    store: Store,
-    *,
-    volunteer_id: int | None = None,
-    status: OptText = None,
-    expiring_before: object = None,
-    as_of: object = None,
-) -> list[Record]:
-    rows = listing.row_list(
-        store,
-        "volunteer_trainings t JOIN volunteers v ON v.id = t.volunteer_id|t.expires_on, "
-        "t.scheduled_on, t.id",
-        "t.*, v.full_name, v.status AS volunteer_status",
-        (
-            ("day", as_of),
-            ("parent", "t.volunteer_id", volunteer_id, "volunteers"),
-            ("choice", "t.status", status, ("scheduled", "completed"), "status"),
-            (
-                "clause_date",
-                "t.expires_on IS NOT NULL AND t.expires_on <= ?",
-                expiring_before,
-                "expiring_before",
-            ),
-        ),
+def _derive_training(row: Record, day: date) -> None:
+    row["expired"] = bool(
+        row["status"] == "completed"
+        and row["expires_on"]
+        and date.fromisoformat(row["expires_on"]) < day
     )
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
-    for row in rows:
-        row["expired"] = bool(
-            row["status"] == "completed"
-            and row["expires_on"]
-            and date.fromisoformat(row["expires_on"]) < day
-        )
-    return rows
+
+
+list_trainings = listing.row_lister(
+    "volunteer_trainings t JOIN volunteers v ON v.id = t.volunteer_id"
+    "|t.expires_on, t.scheduled_on, t.id"
+    "|volunteer_id:int? status:str? expiring_before:object as_of:object",
+    "t.*, v.full_name, v.status AS volunteer_status",
+    (
+        "day;parent:t.volunteer_id:volunteer_id:volunteers;choice:t.status:status;"
+        "clause_date:expiring_before:t.expires_on IS NOT NULL AND t.expires_on <= ?",
+        ("scheduled", "completed"),
+    ),
+    derive=_derive_training,
+)
 
 
 # --- supervision and hours -------------------------------------------

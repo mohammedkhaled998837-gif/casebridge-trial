@@ -12,6 +12,7 @@ this module keeps the Screen core and the local server.
 """
 
 import hashlib
+import logging
 import secrets
 import sqlite3
 import threading
@@ -117,78 +118,27 @@ class Screen(ScreenCoreMixin):
         if form.get("token") != self.token:
             raise CasebridgeError("form token missing or wrong; reload the page")
         actor = self._actor()
-        routes = [
-            ("/today", handle_today),
-            ("/actor", handle_staff),
-            ("/retention-policy", handle_retention),
-            ("/retention-generate", handle_retention),
-            ("/retention-destroy", handle_retention),
-            ("/data-request", handle_retention),
-            ("/reminder", handle_retention),
-            ("/reminder-attempt", handle_retention),
-            ("/waitlist-enqueue", handle_waitlist),
-            ("/waitlist-offer", handle_waitlist),
-            ("/referral", handle_waitlist),
-            ("/referral-update", handle_waitlist),
-            ("/programme", handle_funding),
-            ("/grant", handle_funding),
-            ("/grant-budget", handle_funding),
-            ("/grant-expense", handle_funding),
-            ("/volunteer", handle_funding),
-            ("/volunteer-training", handle_funding),
-            ("/volunteer-hours", handle_funding),
-            ("/premises", handle_premises),
-            ("/premises-check", handle_premises),
-            ("/maintenance-job", handle_premises),
-            ("/safety-incident", handle_premises),
-            ("/audit-search", handle_audit_choices),
-            ("/choices", handle_audit_choices),
-            ("/intake", handle_intake),
-            ("/expense", handle_expense),
-            ("/end-day", handle_day),
-            ("/search-persons", handle_import),
-            ("/staff", handle_staff),
-            ("/import-preview", handle_import),
-            ("/import-apply", handle_import),
-            ("/screen", handle_intake),
-            ("/add-adverse", handle_intake),
-            ("/accept", handle_intake),
-            ("/deadline", handle_intake),
-            ("/document", handle_intake),
-            ("/verify-document", handle_intake),
-            ("/appointment", handle_intake),
-            ("/interpreter", handle_intake),
-            ("/edit-person", handle_edit),
-            ("/disbursement", handle_expense),
-            ("/disbursement-decide", handle_expense),
-            ("/expense-decide", handle_expense),
-            ("/expense-pay", handle_expense),
-            ("/pay", handle_expense),
-            ("/cancel-appointment", handle_intake),
-            ("/close-matter", handle_intake),
-            ("/backup", handle_day),
-            ("/restore", handle_day),
-            ("/edit-staff", handle_staff),
-            ("/deactivate-staff", handle_staff),
-            ("/edit-interpreter", handle_staff),
-            ("/edit-intake", handle_edit),
-            ("/cancel-intake", handle_edit),
-            ("/reset-screening", handle_edit),
-            ("/edit-matter", handle_edit),
-            ("/reopen-matter", handle_edit),
-            ("/edit-deadline", handle_edit),
-            ("/cancel-deadline", handle_edit),
-            ("/correct-document", handle_edit),
-            ("/reverse-expense-decision", handle_expense),
-            ("/reverse-expense-payment", handle_expense),
-            ("/reverse-disbursement-decision", handle_expense),
-            ("/reverse-disbursement-payment", handle_expense),
-        ]
-        for route, handler in routes:
-            if path == route:
-                result = handler(self, path, form, file_bytes, actor)
-                if result is not None:
-                    return result
+        # Each handler guards on its own paths and returns None for
+        # anything else, so dispatch tries them in turn; the paths
+        # are disjoint (pinned by a test), making order irrelevant.
+        handlers = (
+            handle_today,
+            handle_staff,
+            handle_retention,
+            handle_waitlist,
+            handle_funding,
+            handle_premises,
+            handle_audit_choices,
+            handle_intake,
+            handle_expense,
+            handle_day,
+            handle_import,
+            handle_edit,
+        )
+        for handler in handlers:
+            result = handler(self, path, form, file_bytes, actor)
+            if result is not None:
+                return result
         raise CasebridgeError(f"unknown screen action {path}")
 
 
@@ -260,8 +210,9 @@ def make_server(screen: Screen, port: int) -> ThreadingHTTPServer:
                 return
             try:
                 self._reply(200, screen.page().encode())
-            except Exception as exc:  # never drop the connection silently
-                self._reject(500, f"error: {exc}")
+            except (CasebridgeError, sqlite3.Error, OSError, KeyError, ValueError):
+                # Named failures only, no internals leaked to the page.
+                self._reject(500, "error: this page is unavailable right now; please retry")
 
         def do_POST(self) -> None:
             if not self._local():
@@ -301,6 +252,12 @@ def make_server(screen: Screen, port: int) -> ThreadingHTTPServer:
             except (CasebridgeError, KeyError, ValueError) as exc:
                 message = f"error: {exc}"
                 status = 400  # form failure is not HTTP success
+            except Exception:  # the one general catch, at the screen boundary
+                logging.getLogger(__name__).exception(
+                    "screen POST failed unexpectedly; nothing was saved"
+                )
+                message = "error: something went wrong and nothing was saved; please retry"
+                status = 500
             # Rotate the form token after every accepted POST so a token
             # read earlier by another local process goes stale at once.
             screen.token = secrets.token_urlsafe(24)

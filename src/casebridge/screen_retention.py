@@ -3,7 +3,7 @@
 from typing import Any
 
 from . import data_protection, reminders, retention
-from .screen_common import _int_field, _picker
+from .screen_common import _form_dispatch, _picker
 
 
 def page_retention(screen: Any, ctx: dict[str, Any]) -> str:
@@ -73,64 +73,49 @@ def page_retention(screen: Any, ctx: dict[str, Any]) -> str:
 def handle_retention(
     screen: Any, path: str, form: dict[str, str], file_bytes: bytes | None, actor: str
 ) -> str | None:
-    if path == "/retention-policy":
-        result = retention.set_policy(
-            screen.store,
-            actor,
-            record_type=form["record_type"],
-            retain_months=_int_field(form, "retain_months"),
-            action=form.get("action", "review"),
-        )
-        return (
-            f"retention policy {result['record_type']} "
-            f"months={result['retain_months']} "
-            f"{result.get('warning', '')}"
-        ).strip()
-    if path == "/retention-generate":
-        result = retention.generate_schedule(screen.store, actor)
-        return f"retention created={result['created']}"
-    if path == "/retention-destroy":
-        result = retention.destroy_item(
-            screen.store,
-            actor,
-            _int_field(form, "item_id"),
-            destroyed_on=form["destroyed_on"],
-            method=form["method"],
-            approved_by=_int_field(form, "approved_by"),
-        )
-        return f"destroyed item={result['id']} anonymised={result.get('anonymised')}"
-    if path == "/data-request":
-        result = data_protection.add_request(
-            screen.store,
-            actor,
-            kind=form["kind"],
-            requester_name=form["requester_name"],
-            received_on=form["received_on"],
-            person_id=(_int_field(form, "person_id") if form.get("person_id") else None),
-            due_days=_int_field(form, "due_days"),
-        )
-        return f"data request id={result['id']} due_on={result['due_on']}"
-    if path == "/reminder":
-        result = reminders.add_reminder(
-            screen.store,
-            actor,
-            appointment_id=_int_field(form, "appointment_id"),
-            scheduled_on=form["scheduled_on"],
-            channel=form["channel"],
-            language=form["language"],
-            consent_basis=form["consent_basis"],
-            contact_detail=form.get("contact_detail", ""),
-        )
-        return f"reminder id={result['id']} status={result['status']}"
-    if path == "/reminder-attempt":
-        result = reminders.record_attempt(
-            screen.store,
-            actor,
-            _int_field(form, "reminder_id"),
-            attempted_by_staff_id=_int_field(form, "attempted_by_staff_id"),
-            outcome=form["outcome"],
-            attempted_on=form["attempted_on"],
-            max_attempts=_int_field(form, "max_attempts"),
-        )
-        return f"attempt id={result['id']} reminder_status={result['reminder_status']}"
-    return None
+    return _form_dispatch(
+        screen,
+        path,
+        form,
+        actor,
+        (
+            (
+                "/retention-policy",
+                retention.set_policy,
+                "retention policy {record_type} months={retain_months} {warning}",
+                ("record_type", "retain_months", "action?"),
+            ),
+            ("/retention-generate", retention.generate_schedule, "retention created={created}", ()),
+            (
+                "/retention-destroy",
+                retention.destroy_item,
+                "destroyed item={id} anonymised={anonymised}",
+                ("item_id", "destroyed_on", "method", "approved_by"),
+            ),
+            (
+                "/data-request",
+                data_protection.add_request,
+                "data request id={id} due_on={due_on}",
+                ("kind", "requester_name", "received_on", "person_id", "due_days"),
+            ),
+            (
+                "/reminder",
+                reminders.add_reminder,
+                "reminder id={id} status={status}",
+                (
+                    "appointment_id",
+                    "scheduled_on",
+                    "channel",
+                    "language",
+                    "consent_basis",
+                    "contact_detail?",
+                ),
+            ),
+            (
+                "/reminder-attempt",
+                reminders.record_attempt,
+                "attempt id={id} reminder_status={reminder_status}",
+                ("reminder_id", "attempted_by_staff_id", "outcome", "attempted_on", "max_attempts"),
+            ),
+        ),
+    )

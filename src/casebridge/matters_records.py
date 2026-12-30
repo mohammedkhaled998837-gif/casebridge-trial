@@ -7,7 +7,6 @@ names so existing imports keep working.
 from . import entries, helpers, listing, validation
 from .audit_tail import audit_row
 from .errors import RuleError, StateError
-from .listing_declared import ListFilter
 from .store import Store
 
 # --- deadlines -------------------------------------------------------
@@ -58,29 +57,17 @@ def add_deadline(
 DEADLINE_STATUSES = ("pending", "done", "missed", "waived")
 
 
-def list_deadlines(
-    store: Store,
-    *,
-    matter_id: int | None = None,
-    status: str | None = None,
-    due_before: object = None,
-) -> list[entries.Record]:
-    """Deadlines; due_before is strict (<), bogus filters refused."""
-    filters: list[ListFilter] = []
-    if matter_id is not None:
-        helpers.get_row(store.conn, "matters", matter_id)
-        filters.append(("eq", "d.matter_id", matter_id))
-    if status is not None:
-        validation.require_choice(status, "status", DEADLINE_STATUSES)
-        filters.append(("eq", "d.status", status))
-    if due_before is not None:
-        filters.append(("clause_date", "d.due_on < ?", due_before, "due_before"))
-    return listing.row_list(
-        store,
-        "deadlines d JOIN matters m ON m.id = d.matter_id|d.due_on, d.id",
-        "d.*, m.title AS matter_title",
-        tuple(filters),
-    )
+# Deadlines; due_before is strict (<), bogus filters refused.
+list_deadlines = listing.row_lister(
+    "deadlines d JOIN matters m ON m.id = d.matter_id|d.due_on, d.id"
+    "|matter_id:int? status:str? due_before:object",
+    "d.*, m.title AS matter_title",
+    (
+        "parent:d.matter_id:matter_id:matters;choice:d.status:status;"
+        "clause_date:due_before:d.due_on < ?",
+        DEADLINE_STATUSES,
+    ),
+)
 
 
 def resolve_deadline(

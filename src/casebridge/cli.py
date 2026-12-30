@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -173,7 +174,9 @@ def _saved_grant_currency(db: str, grant_id: str) -> str:
             return str(row[0]).upper() if row else ""
         finally:
             store.close()
-    except Exception:  # the real dispatch reports the database error
+    except (sqlite3.Error, OSError, CasebridgeError):
+        # Named database/file errors only; the real dispatch reports
+        # them. Anything else is a bug and must surface.
         return ""
 
 
@@ -186,7 +189,9 @@ def _saved_clinic_currency(db: str) -> str:
             return clinic_currency.saved_currency(store.conn)
         finally:
             store.close()
-    except Exception:  # the real dispatch reports the database error
+    except (sqlite3.Error, OSError, CasebridgeError):
+        # Named database/file errors only; the real dispatch reports
+        # them. Anything else is a bug and must surface.
         return ""
 
 

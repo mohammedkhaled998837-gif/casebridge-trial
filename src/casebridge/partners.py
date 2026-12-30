@@ -221,24 +221,18 @@ def complete_followup(
         return result
 
 
-def list_followups(
-    store: Store, *, status: OptText = None, due_before: object = None, today: object = None
-) -> list[Record]:
-    rows = listing.row_list(
-        store,
-        "referral_followups f JOIN referrals r ON r.id = f.referral_id|f.due_on, f.id",
-        "f.*, r.organisation, r.status AS referral_status, r.partner_id",
-        (
-            ("day", today, "today"),
-            ("choice", "f.status", status, ("pending", "done"), "status"),
-            ("clause_date", "f.due_on <= ?", due_before, "due_before"),
-        ),
-    )
-    day = validation.parse_date(today, "today") if today is not None else date.today()
-    for row in rows:
-        row["days_until_due"] = (date.fromisoformat(row["due_on"]) - day).days
-        row["overdue"] = row["status"] == "pending" and row["days_until_due"] < 0
-    return rows
+def _derive_followup(row: Record, day: date) -> None:
+    row["days_until_due"] = (date.fromisoformat(row["due_on"]) - day).days
+    row["overdue"] = row["status"] == "pending" and row["days_until_due"] < 0
+
+
+list_followups = listing.row_lister(
+    "referral_followups f JOIN referrals r ON r.id = f.referral_id|f.due_on, f.id"
+    "|status:str? due_before:object today:object",
+    "f.*, r.organisation, r.status AS referral_status, r.partner_id",
+    ("day:today;choice:f.status:status;clause_date:due_before:f.due_on <= ?", ("pending", "done")),
+    derive=_derive_followup,
+)
 
 
 def partner_report(store: Store, *, today: object = None) -> list[Record]:

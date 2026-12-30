@@ -11,30 +11,18 @@ requires sensors and safety edge sound with force at or below the
 ceiling. Location and defects detail never appear in reports.
 """
 
-from . import helpers
-from .entries import OptRecord, Record
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_ups_intruder_alarms import SPECS
 
 DOOR_TYPES = ("sliding", "swing", "revolving")
 
 
-def _derived_latest(item: Record, latest: OptRecord) -> None:
-    helpers.latest_fields(
-        item, latest, "outcome bool:sensor_ok bool:safety_edge_ok int:closing_force_n"
-    )
-    item["force_high"] = bool(
-        latest
-        and item["status"] != "decommissioned"
-        and int(latest["closing_force_n"]) > int(item["closing_force_ceiling_n"])
-    )
-
-
 install(
     globals(),
     SPECS[3],
     LifecycleHooks(
-        derived_latest=_derived_latest,
+        latest_fields="outcome bool:sensor_ok bool:safety_edge_ok int:closing_force_n",
+        derived_flags="force_high:closing_force_n>closing_force_ceiling_n",
         record_rules=(
             "flag:sensor_ok | a pass requires the presence sensor sound\n"
             "flag:safety_edge_ok | a pass requires the safety edge sound\n"

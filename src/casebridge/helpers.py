@@ -146,6 +146,22 @@ def row_date(entry: Mapping[str, Any] | Row, field: str) -> date:
     return date.fromisoformat(str(entry[field]))
 
 
+def present_payment_as_of(item: Record, day: date) -> None:
+    """Present a reversed payment as it stood on ``day``.
+
+    A payment reversed after the as-of day was still paid on that
+    day, so an approved row whose payment day has passed and whose
+    reversal day has not reads as paid.
+    """
+    if (
+        item["status"] == "approved"
+        and item.get("paid_on")
+        and item.get("payment_reversed_on")
+        and row_date(item, "paid_on") <= day < row_date(item, "payment_reversed_on")
+    ):
+        item["status"] = "paid"
+
+
 def _check_tail(tail: str) -> None:
     """Declared-literal guard: known tables only, no nested statements.
 

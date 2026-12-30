@@ -45,6 +45,21 @@ def _parse_int_cell(value: str, field: str) -> int:
         raise ValidationError(f"cell '{field}': write a whole number, not {value!r}") from None
 
 
+def _present_cell(row: dict[str, str], field: str, write: str) -> str | None:
+    """Optional column value, or None when the column is absent.
+
+    Absent means a hand-written file and keeps the documented
+    default. Present but blank is a mistake in that row: an empty
+    cell is never program-filled, it fails naming the cell.
+    """
+    if field not in row:
+        return None
+    text = row[field].strip()
+    if not text:
+        raise ValidationError(f"cell '{field}': is empty; write {write} in this cell")
+    return text
+
+
 def _bounded_income(value: str, currency: str = "", *, export_shaped: bool = False) -> int:
     """Same 0..100000000 ceiling as edit-person; a huge imported
     income is a named line error, never a raw OverflowError.
@@ -176,7 +191,12 @@ def _duplicate_reason(
             # letters entirely, so two different Arabic names both
             # normalise to "". A non-empty normalised match counts;
             # otherwise the actual names must match.
-            if normalized and normalized == stored_normalized:
+            # Re-fold the stored name too: a row stored before the
+            # folding rule changed carries the old normalized form.
+            if normalized and normalized in (
+                stored_normalized,
+                validation.normalize_name(stored_full),
+            ):
                 return True
             return full_name.casefold() == stored_full.strip().casefold()
 
@@ -344,7 +364,7 @@ def _import_intake_row(
         person_id=_resolve_intake_person_id(store.conn, row),
         issue_area=row["issue_area"],
         summary=row["summary"],
-        urgency=row.get("urgency", "").strip() or "normal",
+        urgency=_present_cell(row, "urgency", "the urgency") or "normal",
         received_on=row["received_on"],
         adverse_parties=adverse,
         clinic_timezone=clinic_timezone,
@@ -380,11 +400,8 @@ def _import_volunteer_row(store: Store, actor: str, row: dict[str, str]) -> Reco
         if row.get("supervisor_id", "").strip()
         else None
     )
-    hours = (
-        _parse_int_cell(row["hours_per_week"], "hours_per_week")
-        if row.get("hours_per_week", "").strip()
-        else 0
-    )
+    hours_text = _present_cell(row, "hours_per_week", "the hours per week")
+    hours = _parse_int_cell(hours_text, "hours_per_week") if hours_text is not None else 0
     # "status" is the volunteer export's own column; re-importing an
     # export into a fresh clinic must keep the pipeline stage the
     # source clinic recorded, never reject the file or reset it to
@@ -452,20 +469,26 @@ def _export_active_flag(row: dict[str, str]) -> bool:
 
 def _import_location_row(store: Store, actor: str, row: dict[str, str]) -> Record:
     active = _export_active_flag(row)
+    kind_text = _present_cell(row, "kind", "the location kind")
+    capacity_text = _present_cell(row, "capacity", "the capacity")
+    step_free_text = _present_cell(row, "step_free", "yes or no")
+    hearing_loop_text = _present_cell(row, "hearing_loop", "yes or no")
     record = outreach.add_location(
         store,
         actor,
         name=row["name"],
-        kind=row.get("kind", "").strip() or "community_venue",
+        kind=kind_text or "community_venue",
         address=row.get("address", ""),
         area=row.get("area", ""),
         contact_name=row.get("contact_name", ""),
         contact=row.get("contact", ""),
-        capacity=_parse_int_cell(row["capacity"], "capacity")
-        if row.get("capacity", "").strip()
-        else 0,
-        step_free=_parse_bool_cell(row.get("step_free", ""), "step_free"),
-        hearing_loop=_parse_bool_cell(row.get("hearing_loop", ""), "hearing_loop"),
+        capacity=_parse_int_cell(capacity_text, "capacity") if capacity_text is not None else 0,
+        step_free=_parse_bool_cell(step_free_text, "step_free")
+        if step_free_text is not None
+        else False,
+        hearing_loop=_parse_bool_cell(hearing_loop_text, "hearing_loop")
+        if hearing_loop_text is not None
+        else False,
         partner_id=_parse_int_cell(row["partner_id"], "partner_id")
         if row.get("partner_id", "").strip()
         else None,
@@ -483,7 +506,7 @@ def _import_board_member_row(store: Store, actor: str, row: dict[str, str]) -> R
         actor,
         full_name=row["full_name"],
         appointed_on=row["appointed_on"],
-        role=row.get("role", "").strip() or "trustee",
+        role=_present_cell(row, "role", "the board role") or "trustee",
         term_ends_on=row.get("term_ends_on", "").strip() or None,
         contact=row.get("contact", ""),
         note=row.get("note", ""),

@@ -67,7 +67,10 @@ def add_breach(
         if discovered_on is not None
         else date.today()
     )
+    validation.require_not_future(discovered, "discovered_on")
     occurred = validation.optional_date(occurred_on, "occurred_on")
+    if occurred is not None:
+        validation.require_not_future(occurred, "occurred_on")
     if occurred and occurred > discovered:
         raise ValidationError("occurred_on cannot be after discovered_on")
     category = validation.require_choice(category, "category", BREACH_CATEGORIES)
@@ -143,6 +146,7 @@ def transition_breach(
         note,
         "to_status/on/note:2000",
     )
+    validation.require_not_future(day, "on")
     root_cause = validation.optional_text(root_cause, "root_cause", max_len=2000)
     regulator = validation.optional_date(regulator_notified_on, "regulator_notified_on")
     subjects = validation.optional_date(subjects_notified_on, "subjects_notified_on")
@@ -265,6 +269,7 @@ def resolve_breach_action(
     if not evidence:
         raise ValidationError(f"marking a breach action {status} needs evidence or a reason")
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         action = helpers.get_row(conn, "breach_actions", action_id)
         if action["status"] != "open":
@@ -282,25 +287,13 @@ def resolve_breach_action(
         return breach_detail(conn, int(action["breach_id"]), as_of=day)
 
 
-def list_breaches(
-    store: Store,
-    *,
-    status: entries.OptText = None,
-    severity: entries.OptText = None,
-    as_of: object = None,
-) -> list[entries.Record]:
-    """List breaches without summaries (metadata and posture only)."""
-    return listing.detail_list(
-        store,
-        "data_breaches|discovered_on DESC, id DESC",
-        breach_detail,
-        (
-            ("day", as_of),
-            ("choice", "status", status, BREACH_STATUSES),
-            ("choice", "severity", severity, BREACH_SEVERITIES),
-        ),
-        detail_kwargs={"restricted": False},
-    )
+# Breaches without summaries (metadata and posture only).
+list_breaches = listing.detail_lister(
+    "data_breaches|discovered_on DESC, id DESC|status:str? severity:str? as_of:object",
+    breach_detail,
+    ("day;choice:status;choice:severity", BREACH_STATUSES, BREACH_SEVERITIES),
+    detail_kwargs={"restricted": False},
+)
 
 
 def _data_protection_report_body(store: Store, day: date) -> entries.Record:

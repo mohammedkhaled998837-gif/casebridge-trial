@@ -253,26 +253,17 @@ def write_off_issue(
         return helpers.row_dict(helpers.get_row(conn, "ppe_issues", issue_id))
 
 
-def list_issues(
-    store: Store,
-    *,
-    item_id: int | None = None,
-    staff_id: int | None = None,
-    outstanding_only: bool = False,
-) -> list[entries.Record]:
-    result = listing.row_list(
-        store,
-        "ppe_issues|issued_on, id",
-        "id, item_id, staff_id, issued_on, quantity, returned_quantity, returned_on, condition",
-        (
-            ("parent", "item_id", item_id, "ppe_items"),
-            ("parent", "staff_id", staff_id, "staff"),
-            ("unless", "quantity > returned_quantity", not outstanding_only),
-        ),
-    )
-    for entry in result:
-        entry["outstanding"] = int(entry["quantity"]) - int(entry["returned_quantity"])
-    return result
+def _derive_issue(entry: entries.Record, _day: None) -> None:
+    entry["outstanding"] = int(entry["quantity"]) - int(entry["returned_quantity"])
+
+
+list_issues = listing.row_lister(
+    "ppe_issues|issued_on, id|item_id:int? staff_id:int? outstanding_only:bool=False",
+    "id, item_id, staff_id, issued_on, quantity, returned_quantity, returned_on, condition",
+    "parent:item_id:ppe_items;parent:staff_id:staff;"
+    "unless:not:outstanding_only:quantity > returned_quantity",
+    derive=_derive_issue,
+)
 
 
 def ppe_report(

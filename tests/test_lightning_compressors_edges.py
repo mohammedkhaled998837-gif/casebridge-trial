@@ -384,4 +384,4 @@ def test_lightning_compressors_attention_csv_and_health(clinic):
     assert health["lightning_systems_out_of_service"] == 1
     assert health["fuel_tank_bund_inadequate"] == 1
     assert health["emergency_shower_check_overdue"] >= 1
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46

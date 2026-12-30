@@ -112,15 +112,13 @@ def decide_swap(
         return swap_detail(conn, swap_id)
 
 
-def cancel_swap(store: Store, actor: str, swap_id: int) -> Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        swap = helpers.get_row(conn, "rota_swaps", swap_id)
-        if swap["status"] != "requested":
-            raise StateError(f"swap {swap_id} is {swap['status']}; cannot cancel")
-        helpers.update_fields(conn, "rota_swaps", swap_id, status="cancelled")
-        helpers.audit(conn, actor, "rota.swap_cancel", "rota_swaps", swap_id)
-        return swap_detail(conn, swap_id)
+def _cancel_swap_body(conn: Conn, swap: Record, swap_id: int) -> tuple[Record, str]:
+    if swap["status"] != "requested":
+        raise StateError(f"swap {swap_id} is {swap['status']}; cannot cancel")
+    return {"status": "cancelled"}, ""
+
+
+cancel_swap = listing.cancel_maker("rota_swaps", "rota.swap_cancel", swap_detail, _cancel_swap_body)
 
 
 list_periods = listing.detail_lister(

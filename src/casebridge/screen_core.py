@@ -24,8 +24,9 @@ from .screen_retention import page_retention
 from .screen_staff import page_actor, page_header, page_print, page_staff
 from .screen_today import page_today
 from .screen_waitlist import page_waitlist
-from .settings import UserChoiceSettings
+from .settings import CHOICE_FIELDS, UserChoiceSettings
 from .store import Store
+from .validation import ISSUE_AREAS, STAFF_ROLES, datetime_text_shape_ok
 
 if TYPE_CHECKING:
     pass
@@ -71,15 +72,8 @@ class ScreenCoreMixin:
             ).fetchall()
         except sqlite3.Error:
             return ("", "", "")
-        roles = (
-            "attorney",
-            "paralegal",
-            "intake_worker",
-            "supervisor",
-            "coordinator",
-            "interpreter",
-        )
-        areas = ("housing", "immigration", "family", "benefits", "employment", "consumer", "other")
+        roles = STAFF_ROLES
+        areas = ISSUE_AREAS
         staff_forms = (
             "".join(
                 f'<form method="post" action="/edit-staff">'
@@ -169,19 +163,7 @@ class ScreenCoreMixin:
         token = html.escape(self.token)
         try:
             cur = self.choices()
-            cv = {
-                k: getattr(cur, k)
-                for k in (
-                    "eligibility_base_cents",
-                    "eligibility_per_person_cents",
-                    "eligibility_borderline_percent",
-                    "staff_capacity",
-                    "receipt_threshold_cents",
-                    "supervisor_threshold_cents",
-                    "small_cell_threshold",
-                    "attention_within_days",
-                )
-            }
+            cv = {k: getattr(cur, k) for k in CHOICE_FIELDS}
         except (CasebridgeError, OSError, ValueError, KeyError):
             cv = {}
             cur = None
@@ -315,8 +297,10 @@ class ScreenCoreMixin:
         """
 
         text = (raw or "").strip()
+        if not datetime_text_shape_ok(text):
+            raise CasebridgeError(f"{field} must be a date and time like 2027-01-07T10:00")
         try:
-            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
         except ValueError:
             raise CasebridgeError(
                 f"{field} must be a date and time like 2027-01-07T10:00"

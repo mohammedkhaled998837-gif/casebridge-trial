@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .errors import ValidationError
+from .validation import parse_date
 
 
 @dataclass(frozen=True)
@@ -94,9 +95,18 @@ def decode_csv_bytes(data: bytes, encoding: str | None = None) -> str:
                 "(for example windows-1256) or re-export as UTF-8; nothing "
                 "was imported and no name was guessed"
             ) from None
+    if any(ord(char) < 32 or ord(char) == 127 for char in encoding):
+        # A forged form value such as "utf-8\x00" makes bytes.decode
+        # raise a raw ValueError; refuse the choice by name instead,
+        # without echoing the invisible character into the message.
+        raise ValidationError(
+            "the chosen encoding contains invisible control characters; "
+            "check the encoding choice or re-export as UTF-8; "
+            "nothing was imported"
+        )
     try:
         return data.decode(encoding)
-    except (UnicodeDecodeError, LookupError):
+    except (UnicodeDecodeError, UnicodeError, LookupError, ValueError):
         raise ValidationError(
             f"the chosen encoding "
             f"'{encoding}' cannot read this file; check the encoding choice "
@@ -262,8 +272,8 @@ def parse_day_cell(value: str, field: str, line: int) -> date:
     """
     text = value.strip() if isinstance(value, str) else ""
     try:
-        return date.fromisoformat(text)
-    except ValueError:
+        return parse_date(text, field)
+    except ValidationError:
         raise ValidationError(
             f"line {line}: '{field}' must be "
             f"an ISO date like 2026-01-05 (YYYY-MM-DD), not {value!r}; "

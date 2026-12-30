@@ -19,16 +19,13 @@ from . import (
     timesheets,
     training_bookings,
 )
-from .attention_common import Item, item_adder
+from .attention_common import ItemAdder
+from .makers import attention_maker
 from .store import Store
 
 
 # Round 14: Round-14 attention items: donations, timesheets, disbursements, IT.
-def finance_ops_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _finance_ops_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     # No clinic thank target is on file for the attention scan, so
     # unthanked gifts surface as a count, never as overdue against
     # an invented number of days.
@@ -136,15 +133,13 @@ def finance_ops_attention(store: Store, day: date) -> list[Item]:
                 f"access review for {review['system_name']} overdue since {review['due_on']}",
                 int(review["id"]),
             )
-    return items
+
+
+finance_ops_attention = attention_maker(_finance_ops_attention_body)
 
 
 # Round 15: Round-15 attention items: rota, onboarding, safety, backups.
-def rota_safety_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _rota_safety_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     rota_report = rota.rota_report(store, as_of=day)
     for period in rota_report["gap_periods"]:
         add.high(
@@ -264,15 +259,13 @@ def rota_safety_attention(store: Store, day: date) -> list[Item]:
             f"{backups_report['totals']['unencrypted']} active backup job(s)"
             " are not marked encrypted",
         )
-    return items
+
+
+rota_safety_attention = attention_maker(_rota_safety_attention_body)
 
 
 # Round 16: Round-16 attention items: rooms, appraisals, travel, keys.
-def rooms_travel_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _rooms_travel_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     rooms_report = rooms.rooms_report(store, as_of=day)
     for meeting in rooms_report["non_confidential_client_meetings"]:
         add.high(
@@ -321,15 +314,13 @@ def rooms_travel_attention(store: Store, day: date) -> list[Item]:
             f" {holder['keys_held']} site key(s)",
             int(holder["staff_id"]),
         )
-    return items
+
+
+rooms_travel_attention = attention_maker(_rooms_travel_attention_body)
 
 
 # Round 17: Round-17 attention items: petty cash, supplies, training, originals.
-def training_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _training_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     # No clinic stale target reaches this builder, so age is not
     # assessed; only never-reconciled floats surface as a fact.
     petty = petty_cash.petty_report(store, as_of=day, reconcile_stale_days=None)
@@ -399,4 +390,6 @@ def training_attention(store: Store, day: date) -> list[Item]:
             "originals",
             f"{originals['totals']['long_held']} original document(s) held over 90 days",
         )
-    return items
+
+
+training_attention = attention_maker(_training_attention_body)

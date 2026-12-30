@@ -95,24 +95,19 @@ def add_ticket(
         return ticket_detail(conn, ticket_id, as_of=opened)
 
 
-def assign_ticket(store: Store, actor: str, ticket_id: int, *, assignee_staff_id: int) -> Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        ticket = helpers.get_row(conn, "helpdesk_tickets", ticket_id)
-        if ticket["status"] not in OPEN_STATUSES:
-            raise StateError(f"helpdesk ticket {ticket_id} is {ticket['status']}")
-        helpers.active_staff(conn, assignee_staff_id)
-        status = "in_progress" if ticket["status"] == "open" else ticket["status"]
-        helpers.update_audited(
-            conn,
-            actor,
-            "helpdesk_tickets",
-            ticket_id,
-            "helpdesk.assign",
-            "assignee_staff_id status",
-            (assignee_staff_id, status),
-        )
-        return ticket_detail(conn, ticket_id)
+def _assign_ticket_body(
+    conn: Conn, ticket: Record, ticket_id: int, assignee_staff_id: int
+) -> tuple[Record, str]:
+    if ticket["status"] not in OPEN_STATUSES:
+        raise StateError(f"helpdesk ticket {ticket_id} is {ticket['status']}")
+    helpers.active_staff(conn, assignee_staff_id)
+    status = "in_progress" if ticket["status"] == "open" else ticket["status"]
+    return {"assignee_staff_id": assignee_staff_id, "status": status}, ""
+
+
+assign_ticket = listing.assign_maker(
+    "helpdesk_tickets", "helpdesk.assign", ticket_detail, _assign_ticket_body
+)
 
 
 def set_ticket_status(

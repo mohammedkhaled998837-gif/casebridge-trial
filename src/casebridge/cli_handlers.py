@@ -9,7 +9,7 @@ from .command_registry import DECLARED_COMMANDS
 from .command_spec import command_handlers
 from .equipment_common import handlers as equipment_handlers
 from .equipment_registry import EQUIPMENT_GROUPS
-from .errors import ValidationError
+from .errors import SetupRequiredError, ValidationError
 from .store import Store
 
 _COUNTRY_COMMAND_PREFIXES = (
@@ -59,7 +59,19 @@ def dispatch(store: Store, args: argparse.Namespace) -> object:
     if args.command.startswith(_COUNTRY_COMMAND_PREFIXES):
         # Premises limits belong to a named country; never apply one
         # country's limits silently in another.
-        settings.country_settings(getattr(args, "country", ""))
+        country = getattr(args, "country", "") or ""
+        if args.command in ("health", "status", "metrics") and not country.strip():
+            # First command on a fresh install: setup has not been
+            # done. Say so and name the first step; never assume a
+            # default country.
+            known = ", ".join(sorted(c.country for c in settings.COUNTRIES.values()))
+            raise SetupRequiredError(
+                "not set up yet: no country chosen, and no default country "
+                "is assumed. Start with: casebridge --db clinic.db "
+                '--country "<your country>" health, or set CASEBRIDGE_COUNTRY '
+                f"(sourced settings exist for: {known})"
+            )
+        settings.country_settings(country)
     handlers: dict[str, Callable[[], object]] = {
         "report-summary": lambda: reports.summary(
             store, today=args.today, clinic_timezone=args.clinic_timezone

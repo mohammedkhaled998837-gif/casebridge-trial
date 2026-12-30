@@ -308,31 +308,14 @@ def record_restore_test(
         )
 
 
-def list_jobs(
-    store: Store,
-    *,
-    status: str | None = None,
-    system_id: int | None = None,
-    as_of: object = None,
-    stale_after_days: int | None = None,
-) -> list[entries.Record]:
-    """Backup jobs; stale judged only by the clinic's target.
-
-    ``stale_after_days`` is the clinic's own choice; omitted, stale
-    is not assessed (``None``) instead of judged against an invented
-    schedule table.
-    """
-    return listing.detail_list(
-        store,
-        "backup_jobs|system_id, code",
-        job_detail,
-        (
-            ("choice", "status", status, JOB_STATUSES),
-            ("day", as_of),
-            ("parent", "system_id", system_id, "it_systems"),
-        ),
-        detail_kwargs={"stale_after_days": _stale_target(stale_after_days)},
-    )
+# Backup jobs; stale judged only by the clinic's own target
+# (``stale_after_days`` omitted means stale is not assessed).
+list_jobs = listing.detail_lister(
+    "backup_jobs|system_id, code|status:str? system_id:int? as_of:object stale_after_days:int?",
+    job_detail,
+    ("choice:status;day;parent:system_id:it_systems", JOB_STATUSES),
+    detail_kwargs=lambda values: {"stale_after_days": _stale_target(values["stale_after_days"])},
+)
 
 
 def list_runs(
@@ -360,7 +343,7 @@ def backups_report(
     program invents no target of its own.
     """
     stale_after_days = _stale_target(stale_after_days)
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    day = validation.as_of_day(as_of)
     jobs = list_jobs(store, as_of=day, stale_after_days=stale_after_days)
     active = [j for j in jobs if j["status"] == "active"]
     # Active IT systems with no active backup job at all.

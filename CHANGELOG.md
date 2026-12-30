@@ -2,6 +2,118 @@
 
 ## Unreleased
 
+- Duplication merged further, no behaviour change: repeated list,
+  assign and cancel shells, attention builders and expiry sweeps
+  are declared once and derived from their declarations instead of
+  being hand-written per module (measured duplication 22.70% on
+  the merged release, cap unchanged).
+
+- A data breach discovered or occurred in the future, a breach
+  transition dated in the future, and a breach action completed
+  in the future are refused by name: these steps already
+  happened, so they cannot be recorded for tomorrow. Nothing is
+  recorded on a refused date.
+- A safeguarding concern reported, referred externally or closed
+  with a future date is refused by name: these steps already
+  happened, so they cannot be recorded for tomorrow. Nothing is
+  recorded on a refused date; the clinic-chosen due date stays a
+  plan and may be in the future.
+
+- A complaint received, acknowledged, responded to or closed with
+  a future date, and a learning action completed in the future,
+  are refused by name: these steps already happened, so they
+  cannot be recorded for tomorrow. Nothing is recorded on a
+  refused date.
+
+- Approving or receiving a purchase order, receiving a supplier
+  invoice, or approving, paying or disputing one can no longer be
+  dated after today: those movements already happened, so a future
+  date is refused by field name and nothing is recorded. An
+  invoice due date in the future stays legal.
+
+- Importing a backup now refuses wrongly typed values by table, row
+  and field instead of letting the database convert them silently:
+  a donation amount written as text, fractional cents, true, or a
+  negative amount imports nothing at all.
+
+- A travel claim submitted or decided with a future date, and a
+  client expense dated or decided in the future, are refused by
+  name: these steps already happened, so they cannot be recorded
+  for tomorrow. Nothing is recorded on a refused date.
+
+- A fire-safety check, a fire drill or a first-aid check dated in
+  the future is now refused by name: compliance work cannot be
+  recorded as done next month, and nothing moves on a refused date.
+- Opening or closing a petty cash float, counting it, or resolving a
+  count variance can no longer be dated after today: those are things
+  that already happened, so a future date is refused by field name
+  and nothing is recorded, like a petty spend already was.
+
+- Reversing a disbursement or client-expense payment now records
+  the reversal day instead of erasing the payment day: a payment
+  made in November and reversed in December still shows as paid in
+  November's report and approved-unpaid in December's, and a
+  reversal dated before the payment is refused by name.
+
+- A grant instalment received after the day a report looks back at
+  now reads as not yet received on that day, and counts as overdue
+  then if it was due: money that arrived on the 20th no longer
+  rewrites the position on the 15th.
+
+- Duplication merged, no behaviour change: the screen dispatch no
+  longer repeats the handler route table (each handler guards its
+  own paths), premises and retention form routes are declared once
+  through a shared form dispatch, the parser's repeated timezone /
+  period / threshold arguments are declared once, attention builders
+  are collected in definition order, five list wrappers declare
+  their detail arguments, dead CSV re-exports are gone, and the
+  schema era sources derive from the table registry. Measured
+  duplication 23.08% on the merged release against the unchanged
+  23.6 cap.
+- A grant or bank payment reference copied with a non-ASCII letter's
+  case changed (or an invisible zero-width character inside it) is
+  now recognised as the same reference and refused as a duplicate,
+  instead of counting the same money twice.
+
+- A grant milestone submitted or verified with a future date is
+  refused by name, and verification dated before the submission day
+  is refused too: evidence cannot arrive next month, and a milestone
+  is verified after its evidence, not before. Nothing moves on a
+  refused date.
+- Undoing a payment on the screen is now proved end to end by a
+  named test: a paid case payment and a paid client cost claim,
+  undone from the screen, return every total to its approved-unpaid
+  figure exactly, a second undo is refused, and paying again works
+  once only.
+- A disbursement payment, a recovery, a client expense payment and
+  a Gift Aid payment dated in the future are refused by name, like a
+  donation receipt already was: money that has not moved yet is not
+  paid, and the outstanding balance does not move.
+
+- A travel claim cannot be paid with a future date: money that has
+  not moved yet is not paid, and the claim stays approved and unpaid
+  until a real payment day is recorded.
+- Look-alike ISO dates are refused by name instead of moving the day:
+  a week date such as `2026-W01-1` (which is 2025-12-29) or the basic
+  form `20260105` no longer passes as a deadline, appointment, import
+  cell, or screen date-time; the documented `YYYY-MM-DD` and
+  `YYYY-MM-DDTHH:MM` shapes are the only ones accepted.
+
+- CSV import refuses an encoding choice containing invisible control
+  characters (for example a forged `utf-8` value with a NUL byte)
+  by name, instead of crashing with a raw `ValueError`; nothing is
+  imported.
+- Money dates keep their month: a donation refund now records the
+  refund day (schema v45), the donations report as of a day counts
+  only money received by then and refunds dated by then, a petty
+  balance as of a day counts only movements up to it, and a receipt,
+  refund or petty movement dated in the future is refused by name.
+
+- Docker health no longer runs without a country: `CASEBRIDGE_COUNTRY`
+  is a required variable the user sets (compose stops with a clear
+  message when it is missing, the healthcheck reports it), and
+  `--country` defaults to it. No default country is assumed.
+
 - Annual report pack: the matters-closed outcome breakdown is now
   collected and saved as figures beside the headline total, so an
   approved pack keeps the approved breakdown even if a matter is

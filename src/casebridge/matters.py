@@ -6,7 +6,6 @@ from . import entries, helpers, listing, validation
 from .audit_tail import audited
 from .declared import tuple_map
 from .errors import RuleError, StateError
-from .listing_declared import ListFilter
 from .store import Store
 
 # Starting checklists per issue area. These are administrative prompts
@@ -102,40 +101,25 @@ def get_matter(store: Store, matter_id: int) -> entries.Record:
 MATTER_STATUSES = MATTER_OPEN_STATUSES + ("closed",)
 
 
-def list_matters(
-    store: Store, *, status: str | None = None, lead_staff_id: int | None = None
-) -> list[entries.Record]:
-    """Matters by status/lead; bogus filter values refused by name."""
-    filters: list[ListFilter] = []
-    if status is not None:
-        validation.require_choice(status, "status", MATTER_STATUSES)
-        filters.append(("eq", "status", status))
-    if lead_staff_id is not None:
-        helpers.get_row(store.conn, "staff", lead_staff_id)
-        filters.append(("eq", "lead_staff_id", lead_staff_id))
-    return listing.detail_list(store, "matters|opened_on, id", matter_detail, tuple(filters))
+# Matters by status/lead; bogus filter values refused by name.
+list_matters = listing.detail_lister(
+    "matters|opened_on, id|status:str? lead_staff_id:int?",
+    matter_detail,
+    ("choice:status;parent:lead_staff_id:staff", MATTER_STATUSES),
+)
 
 
-def assign_matter(
-    store: Store, actor: str, matter_id: int, *, lead_staff_id: int
-) -> entries.Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        matter = helpers.get_row(conn, "matters", matter_id)
-        if matter["status"] == "closed":
-            raise StateError(f"matter {matter_id} is closed; cannot reassign")
-        if matter["lead_staff_id"] != lead_staff_id:
-            _check_lead(conn, lead_staff_id)
-        helpers.update_audited(
-            conn,
-            actor,
-            "matters",
-            matter_id,
-            "matter.assign",
-            lead_staff_id=lead_staff_id,
-            audit_detail=f"lead={lead_staff_id}",
-        )
-        return matter_detail(conn, matter_id)
+def _assign_matter_body(
+    conn: entries.Conn, matter: entries.Record, matter_id: int, lead_staff_id: int
+) -> tuple[entries.Record, str]:
+    if matter["status"] == "closed":
+        raise StateError(f"matter {matter_id} is closed; cannot reassign")
+    if matter["lead_staff_id"] != lead_staff_id:
+        _check_lead(conn, lead_staff_id)
+    return {"lead_staff_id": lead_staff_id}, f"lead={lead_staff_id}"
+
+
+assign_matter = listing.assign_maker("matters", "matter.assign", matter_detail, _assign_matter_body)
 
 
 def set_matter_priority(

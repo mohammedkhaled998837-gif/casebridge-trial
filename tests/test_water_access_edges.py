@@ -86,7 +86,7 @@ def test_attention_and_health_surface_water_access(clinic):
     areas = {item["area"] for item in items["items"]}
     assert {"water", "emergency_lighting", "dse", "access"} <= areas
     health = observability.health(store)
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     assert health["water_out_of_service"] == 1
     assert health["emergency_lights_out_of_service"] == 1
     assert health["dse_overdue_actions"] == 1

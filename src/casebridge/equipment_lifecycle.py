@@ -100,12 +100,22 @@ def detail(
         hooks.derived_mid(item)
     if hooks is not None and hooks.derived_latest is not None:
         hooks.derived_latest(item, latest)
+    elif hooks is not None and hooks.latest_fields:
+        entries.latest_fields(item, latest, hooks.latest_fields)
     elif hooks is None or hooks.derived_pre_due is None:
         item["latest_outcome"] = latest[spec.outcome_field] if latest else None
         for name in metric_names:
             item[f"latest_{name}"] = int(latest[name]) if latest else None
     if hooks is not None and hooks.derived is not None:
         hooks.derived(item, latest)
+    if hooks is not None and hooks.derived_flags:
+        entries.latest_flags(
+            item,
+            latest,
+            item["status"] != spec.terminal_status,
+            hooks.derived_flags,
+            *hooks.derived_limits,
+        )
     elif hooks is None:
         active = item["status"] != spec.terminal_status
         for index, (key, limit, is_minimum) in enumerate(spec.judgements):

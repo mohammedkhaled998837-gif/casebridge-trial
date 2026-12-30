@@ -26,9 +26,7 @@ def _moment(value: object) -> datetime:
     return validation.parse_datetime(value, "as_of")
 
 
-def visit_detail(conn: Conn, visit_id: int, *, as_of: object = None) -> Record:
-    moment = _moment(as_of)
-    visit = helpers.row_dict(helpers.get_row(conn, "visitor_visits", visit_id))
+def _visit_flags(conn: Conn, visit: Record, moment: datetime, visit_id: int) -> None:
     signed_in = validation.parse_datetime(visit["signed_in_at"], "signed_in_at")
     expected = (
         validation.parse_datetime(visit["expected_out_at"], "expected_out_at")
@@ -45,7 +43,11 @@ def visit_detail(conn: Conn, visit_id: int, *, as_of: object = None) -> Record:
     )
     end = signed_out or moment
     visit["minutes_on_site"] = max(0, int((end - signed_in).total_seconds() // 60))
-    return visit
+
+
+visit_detail = listing.detail_maker(
+    "visitor_visits", _visit_flags, id_name="visit_id", moment=True, as_of_annotation="object"
+)
 
 
 def sign_in(

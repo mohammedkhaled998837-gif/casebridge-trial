@@ -242,7 +242,7 @@ def test_visitors_utilities_cli_flow(tmp_path, capsys):
     # Health carries the visitors utilities counts at schema v21.
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     assert health["franking_balance_cents"] == 850
     assert health["first_aid_ready"] == 1
     assert health["utility_active_meters"] == 1

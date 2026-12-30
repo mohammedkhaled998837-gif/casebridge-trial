@@ -16,6 +16,7 @@ through screening and acceptance.
 from datetime import date, timedelta
 
 from . import helpers, listing, validation
+from .audit_tail import expire_sweep
 from .entries import OptRecord, OptText, Record
 from .errors import RuleError, StateError
 from .store import Store
@@ -23,44 +24,25 @@ from .waitlist_triage import (
     _entry_detail,
     _weights,
     triage_score as triage_score,  # re-exported
+    weighted,
 )
 
 WAITLIST_STATUSES = ("waiting", "offered", "accepted", "removed")
 QUEUEABLE_INTAKE_STATUSES = ("screening", "conflict_pending")
 
 
-def enqueue(
+def _enqueue(
     store: Store,
     actor: str,
     *,
     intake_id: int,
     enqueued_on: object,
-    aging_points_per_day: int,
-    aging_cap_days: int,
-    eligibility_within_points: int,
-    eligibility_borderline_points: int,
-    eligibility_over_points: int,
-    eligibility_unassessed_points: int,
-    urgency_low_points: int,
-    urgency_normal_points: int,
-    urgency_high_points: int,
-    urgency_emergency_points: int,
+    weights: dict[str, int],
     queue: OptText = None,
 ) -> Record:
     """Place a screened intake on its issue-area queue (or a named one)."""
     actor = helpers.require_actor(actor)
-    weights = _weights(
-        aging_points_per_day,
-        aging_cap_days,
-        eligibility_within_points,
-        eligibility_borderline_points,
-        eligibility_over_points,
-        eligibility_unassessed_points,
-        urgency_low_points,
-        urgency_normal_points,
-        urgency_high_points,
-        urgency_emergency_points,
-    )
+    validated = _weights(weights)
     enqueued = validation.parse_date(enqueued_on, "enqueued_on")
     with store.write() as conn:
         intake = helpers.get_row(conn, "intakes", intake_id)
@@ -107,7 +89,7 @@ def enqueue(
                 int(existing["id"]),
                 queue_name,
             )
-            return _entry_detail(conn, int(existing["id"]), enqueued, weights)
+            return _entry_detail(conn, int(existing["id"]), enqueued, validated)
         entry_id = helpers.insert_fields(
             conn,
             "waitlist_entries",
@@ -117,43 +99,23 @@ def enqueue(
             enqueued_on=enqueued.isoformat(),
         )
         helpers.audit(conn, actor, "waitlist.enqueue", "waitlist_entries", entry_id, queue_name)
-        return _entry_detail(conn, entry_id, enqueued, weights)
+        return _entry_detail(conn, entry_id, enqueued, validated)
 
 
-def list_waitlist(
+def _list_waitlist(
     store: Store,
     *,
-    aging_points_per_day: int,
-    aging_cap_days: int,
-    eligibility_within_points: int,
-    eligibility_borderline_points: int,
-    eligibility_over_points: int,
-    eligibility_unassessed_points: int,
-    urgency_low_points: int,
-    urgency_normal_points: int,
-    urgency_high_points: int,
-    urgency_emergency_points: int,
+    weights: dict[str, int],
     queue: OptText = None,
     status: OptText = None,
     as_of: object = None,
 ) -> list[Record]:
     """Entries ranked by triage score, then longest waiting, then id."""
-    weights = _weights(
-        aging_points_per_day,
-        aging_cap_days,
-        eligibility_within_points,
-        eligibility_borderline_points,
-        eligibility_over_points,
-        eligibility_unassessed_points,
-        urgency_low_points,
-        urgency_normal_points,
-        urgency_high_points,
-        urgency_emergency_points,
-    )
+    validated = _weights(weights)
     entries = listing.detail_list(
         store,
         "waitlist_entries|id",
-        lambda conn, entry_id, as_of: _entry_detail(conn, entry_id, as_of, weights),
+        lambda conn, entry_id, as_of: _entry_detail(conn, entry_id, as_of, validated),
         (
             ("day", as_of),
             ("choice", "queue", queue, validation.ISSUE_AREAS),
@@ -179,21 +141,12 @@ def _offerable(entry: Record) -> OptText:
     return None
 
 
-def offer_next(
+def _offer_next(
     store: Store,
     actor: str,
     *,
     offered_on: object,
-    aging_points_per_day: int,
-    aging_cap_days: int,
-    eligibility_within_points: int,
-    eligibility_borderline_points: int,
-    eligibility_over_points: int,
-    eligibility_unassessed_points: int,
-    urgency_low_points: int,
-    urgency_normal_points: int,
-    urgency_high_points: int,
-    urgency_emergency_points: int,
+    weights: dict[str, int],
     queue: OptText = None,
     valid_days: int | None = None,
     places_available: int | None = None,
@@ -204,18 +157,7 @@ def offer_next(
     (and reported), never silently dropped from the queue.
     """
     actor = helpers.require_actor(actor)
-    weights = _weights(
-        aging_points_per_day,
-        aging_cap_days,
-        eligibility_within_points,
-        eligibility_borderline_points,
-        eligibility_over_points,
-        eligibility_unassessed_points,
-        urgency_low_points,
-        urgency_normal_points,
-        urgency_high_points,
-        urgency_emergency_points,
-    )
+    validated = _weights(weights)
     offered = validation.parse_date(offered_on, "offered_on")
     if valid_days is None:
         raise RuleError(
@@ -228,21 +170,8 @@ def offer_next(
             "instead of promising a place the clinic cannot serve"
         )
     with store.write() as conn:
-        ranked = list_waitlist(
-            store,
-            queue=queue,
-            status="waiting",
-            as_of=offered,
-            aging_points_per_day=weights["aging_points_per_day"],
-            aging_cap_days=weights["aging_cap_days"],
-            eligibility_within_points=weights["within"],
-            eligibility_borderline_points=weights["borderline"],
-            eligibility_over_points=weights["over"],
-            eligibility_unassessed_points=weights["unassessed"],
-            urgency_low_points=weights["urgency_low"],
-            urgency_normal_points=weights["urgency_normal"],
-            urgency_high_points=weights["urgency_high"],
-            urgency_emergency_points=weights["urgency_emergency"],
+        ranked = _list_waitlist(
+            store, weights=weights, queue=queue, status="waiting", as_of=offered
         )
         skipped: list[Record] = []
         chosen: OptRecord = None
@@ -273,7 +202,7 @@ def offer_next(
             int(chosen["id"]),
             f"queue={chosen['queue']} score={chosen['score']} expires={expires.isoformat()}",
         )
-        result = _entry_detail(conn, int(chosen["id"]), offered, weights)
+        result = _entry_detail(conn, int(chosen["id"]), offered, validated)
         result["skipped"] = skipped
         return result
 
@@ -283,60 +212,35 @@ def expire_offers(store: Store, actor: str, *, as_of: object) -> Record:
     actor = helpers.require_actor(actor)
     day = validation.parse_date(as_of, "as_of")
     with store.write() as conn:
-        rows = conn.execute(
-            "SELECT id FROM waitlist_entries WHERE status = 'offered'"
-            " AND offer_expires_on < ? ORDER BY id",
-            (day.isoformat(),),
-        ).fetchall()
-        expired = [int(r["id"]) for r in rows]
-        for entry_id in expired:
-            helpers.update_fields(
-                conn,
-                "waitlist_entries",
-                entry_id,
-                status="waiting",
-                offered_on=None,
-                offer_expires_on=None,
-            )
-            helpers.audit(conn, actor, "waitlist.offer_expired", "waitlist_entries", entry_id)
+        expired = expire_sweep(
+            conn,
+            actor,
+            "waitlist_entries",
+            "status = 'offered' AND offer_expires_on < ?",
+            day,
+            "waitlist.offer_expired",
+            status="waiting",
+            offered_on=None,
+            offer_expires_on=None,
+        )
         return {"as_of": day.isoformat(), "expired_entry_ids": expired, "count": len(expired)}
 
 
-def accept_offer(
+def _accept_offer(
     store: Store,
     actor: str,
     entry_id: int,
     *,
     title: str,
     opened_on: object,
-    aging_points_per_day: int,
-    aging_cap_days: int,
-    eligibility_within_points: int,
-    eligibility_borderline_points: int,
-    eligibility_over_points: int,
-    eligibility_unassessed_points: int,
-    urgency_low_points: int,
-    urgency_normal_points: int,
-    urgency_high_points: int,
-    urgency_emergency_points: int,
+    weights: dict[str, int],
     lead_staff_id: int | None = None,
 ) -> Record:
     """Accept an offered entry: opens the matter via intake acceptance."""
     from .intakes import accept_intake
 
     actor = helpers.require_actor(actor)
-    weights = _weights(
-        aging_points_per_day,
-        aging_cap_days,
-        eligibility_within_points,
-        eligibility_borderline_points,
-        eligibility_over_points,
-        eligibility_unassessed_points,
-        urgency_low_points,
-        urgency_normal_points,
-        urgency_high_points,
-        urgency_emergency_points,
-    )
+    validated = _weights(weights)
     opened = validation.parse_date(opened_on, "opened_on")
     with store.write() as conn:
         entry = helpers.get_row(conn, "waitlist_entries", entry_id)
@@ -359,42 +263,17 @@ def accept_offer(
         helpers.audit(
             conn, actor, "waitlist.accept", "waitlist_entries", entry_id, f"matter={matter['id']}"
         )
-        result = _entry_detail(conn, entry_id, opened, weights)
+        result = _entry_detail(conn, entry_id, opened, validated)
         result["matter"] = matter
         return result
 
 
-def remove_entry(
-    store: Store,
-    actor: str,
-    entry_id: int,
-    *,
-    reason: str,
-    aging_points_per_day: int,
-    aging_cap_days: int,
-    eligibility_within_points: int,
-    eligibility_borderline_points: int,
-    eligibility_over_points: int,
-    eligibility_unassessed_points: int,
-    urgency_low_points: int,
-    urgency_normal_points: int,
-    urgency_high_points: int,
-    urgency_emergency_points: int,
+def _remove_entry(
+    store: Store, actor: str, entry_id: int, *, reason: str, weights: dict[str, int]
 ) -> Record:
     """Remove a waiting/offered entry with a recorded reason."""
     actor = helpers.require_actor(actor)
-    weights = _weights(
-        aging_points_per_day,
-        aging_cap_days,
-        eligibility_within_points,
-        eligibility_borderline_points,
-        eligibility_over_points,
-        eligibility_unassessed_points,
-        urgency_low_points,
-        urgency_normal_points,
-        urgency_high_points,
-        urgency_emergency_points,
-    )
+    validated = _weights(weights)
     reason = validation.optional_text(reason, "reason")
     if not reason:
         raise RuleError("removing a waitlist entry requires a reason")
@@ -406,7 +285,7 @@ def remove_entry(
             conn, "waitlist_entries", entry_id, status="removed", decision_reason=reason
         )
         helpers.audit(conn, actor, "waitlist.remove", "waitlist_entries", entry_id, reason)
-        return _entry_detail(conn, entry_id, date.today(), weights)
+        return _entry_detail(conn, entry_id, date.today(), validated)
 
 
 def waitlist_report(store: Store, *, as_of: object = None) -> list[Record]:
@@ -426,3 +305,12 @@ def waitlist_report(store: Store, *, as_of: object = None) -> list[Record]:
         row["longest_wait_days"] = max(0, (day - date.fromisoformat(since)).days) if since else None
         row["as_of"] = day.isoformat()
     return report
+
+
+# Public operations: weighted() restores the ten named weight
+# parameters in each signature; see waitlist_triage.
+enqueue = weighted(_enqueue)
+list_waitlist = weighted(_list_waitlist)
+offer_next = weighted(_offer_next)
+accept_offer = weighted(_accept_offer)
+remove_entry = weighted(_remove_entry)

@@ -10,28 +10,18 @@ mains power alone. Location and defects detail never appear in
 reports."""
 
 from . import helpers
-from .entries import OptRecord, Record
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_fume_cupboards_autoclaves import SPECS
-
-
-def _derived(item: Record, latest: OptRecord) -> None:
-    active = item["status"] != "decommissioned"
-    item["load_short"] = bool(
-        latest and active and helpers.row_int(latest, "load_test_pct_swl") < 100
-    )
-    item["brake_failed"] = bool(latest and active and not helpers.row_int(latest, "brake_ok"))
-    item["emergency_failed"] = bool(
-        latest and active and not helpers.row_int(latest, "emergency_lower_ok")
-    )
-    item["battery_faulty"] = bool(latest and active and not helpers.row_int(latest, "battery_ok"))
-
 
 install(
     globals(),
     SPECS[2],
     LifecycleHooks(
-        derived=_derived,
+        derived_flags=(
+            "load_short:load_test_pct_swl<$ brake_failed:!brake_ok "
+            "emergency_failed:!emergency_lower_ok battery_faulty:!battery_ok"
+        ),
+        derived_limits=(100,),
         record_rules=(
             "load_test_pct_swl>=100 | a pass requires a load test at or above the safe working "
             "load\n"

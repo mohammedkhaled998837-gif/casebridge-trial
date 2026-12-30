@@ -83,3 +83,40 @@ def test_screen_preview_runs_same_validation_as_apply(clinic, tmp_path):
     preview = screen.handle("/import-preview", {"token": screen.token, "text": reordered})
     assert "errors: none" in preview, preview
     screen.store.close()
+
+
+def test_screen_handler_paths_are_disjoint():
+    # Dispatch tries each handler in turn; that is only sound while
+    # no two handlers claim the same path.
+    import ast
+    from pathlib import Path
+
+    claimed: dict[str, str] = {}
+    for module in sorted(Path("src/casebridge").glob("screen_*.py")):
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not (isinstance(node, ast.FunctionDef) and node.name.startswith("handle_")):
+                continue
+            for sub in ast.walk(node):
+                if (
+                    isinstance(sub, ast.Tuple)
+                    and sub.elts
+                    and isinstance(sub.elts[0], ast.Constant)
+                    and isinstance(sub.elts[0].value, str)
+                    and sub.elts[0].value.startswith("/")
+                ):
+                    path = sub.elts[0].value
+                    assert path not in claimed, f"{path} claimed by {claimed[path]} and {node.name}"
+                    claimed[path] = node.name
+                if (
+                    isinstance(sub, ast.Compare)
+                    and isinstance(sub.left, ast.Name)
+                    and sub.left.id == "path"
+                    and len(sub.comparators) == 1
+                    and isinstance(sub.comparators[0], ast.Constant)
+                    and isinstance(sub.comparators[0].value, str)
+                ):
+                    path = sub.comparators[0].value
+                    assert path not in claimed, f"{path} claimed by {claimed[path]} and {node.name}"
+                    claimed[path] = node.name
+    assert len(claimed) == 65

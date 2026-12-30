@@ -188,7 +188,7 @@ def test_sprinklers_scaffold_attention_health_and_csv_privacy(clinic):
     items = attention.attention_report(store, as_of="2026-01-06", choices=CHOICES)["items"]
     assert any(i["area"] == "fire_sprinklers" and i["severity"] == "high" for i in items)
     health = observability.health(store)
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     assert health["fire_sprinklers_out_of_service"] == 1
     assert health["sprinkler_tests"] == 1
     columns, query = csv_exports.EXPORT_QUERIES["fire_sprinklers"]

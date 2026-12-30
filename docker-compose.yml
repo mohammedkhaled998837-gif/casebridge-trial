@@ -4,6 +4,8 @@ services:
     image: casebridge:latest
     environment:
       CASEBRIDGE_LOG_LEVEL: ${CASEBRIDGE_LOG_LEVEL:-WARNING}
+      # Required, no default: health refuses to assume a country.
+      CASEBRIDGE_COUNTRY: "${CASEBRIDGE_COUNTRY:?CASEBRIDGE_COUNTRY is required - set it to your country, no default country is assumed}"
     volumes:
       - casebridge-data:/data
     # One-shot CLI: override the command per run, e.g.

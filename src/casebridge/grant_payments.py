@@ -1,11 +1,30 @@
 """Grant payment instalments: scheduled vs received funder cash."""
 
 from . import helpers, listing, validation
-from .entries import Record
+from .entries import Conn, Record
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
 # --- payment instalments ----------------------------------------------
+
+
+def _reference_recorded(
+    conn: Conn, reference: str, *, received_only: bool = False, exclude_id: int | None = None
+) -> bool:
+    """Whether this bank reference is already on a payment row.
+
+    Compared with ``validation.identity_key`` in Python because SQLite
+    ``lower()`` folds ASCII only and would let one payment count twice
+    when its reference is copied with a non-ASCII letter's case changed.
+    """
+    key = validation.identity_key(reference)
+    rows = conn.execute(
+        "SELECT id, reference FROM grant_payments WHERE reference != ''"
+        + (" AND received_on IS NOT NULL" if received_only else "")
+    ).fetchall()
+    return any(
+        row["id"] != exclude_id and validation.identity_key(row["reference"]) == key for row in rows
+    )
 
 
 def schedule_payment(
@@ -30,13 +49,7 @@ def schedule_payment(
             raise StateError(
                 f"grant {grant_id} is {grant['status']}; instalments need an awarded grant"
             )
-        if (
-            reference
-            and conn.execute(
-                "SELECT id FROM grant_payments WHERE lower(reference) = lower(?)", (reference,)
-            ).fetchone()
-            is not None
-        ):
+        if reference and _reference_recorded(conn, reference):
             raise RuleError(
                 f"payment reference {reference} already recorded; "
                 "one bank payment cannot count twice"
@@ -78,14 +91,8 @@ def receive_payment(
                 "received_on is in the future; record receipt when the money arrives"
             )
         effective_ref = reference or payment["reference"]
-        if (
-            effective_ref
-            and conn.execute(
-                "SELECT id FROM grant_payments WHERE lower(reference) = lower(?)"
-                " AND id != ? AND received_on IS NOT NULL",
-                (effective_ref, payment_id),
-            ).fetchone()
-            is not None
+        if effective_ref and _reference_recorded(
+            conn, effective_ref, received_only=True, exclude_id=payment_id
         ):
             raise RuleError(
                 f"payment reference {effective_ref} already received; "
@@ -117,6 +124,10 @@ def list_payments(store: Store, grant_id: int, *, as_of: object = None) -> list[
     )
     day = validation.as_of_day(as_of)
     for row in rows:
+        # A receipt dated after the as-of day had not happened yet on
+        # that day, so the instalment still reads unreceived then.
+        if row["received_on"] and helpers.row_date(row, "received_on") > day:
+            row["received_on"] = None
         row.update(
             overdue=bool(not row["received_on"] and helpers.row_date(row, "due_on") < day),
             days_until_due=(helpers.row_date(row, "due_on") - day).days,

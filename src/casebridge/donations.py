@@ -294,10 +294,11 @@ def record_donation(
     amount_cents = validation.require_int(
         amount_cents, "amount_cents", minimum=1, maximum=1_000_000_000
     )
-    received = (
+    received = validation.require_not_future(
         validation.parse_date(received_on, "received_on")
         if received_on is not None
-        else date.today()
+        else date.today(),
+        "received_on",
     )
     reference = validation.optional_text(reference, "reference", max_len=80).upper()
     method = validation.require_choice(method, "method", DONATION_METHODS)
@@ -397,6 +398,7 @@ def transition_donation(
             raise StateError(
                 f"donation {donation_id} is {donation['status']}; cannot move to {to_status}"
             )
+        validation.require_not_future(day, "on")
         if day < date.fromisoformat(helpers.row_text(donation, "received_on")):
             raise ValidationError("transition date cannot precede the received date")
         helpers.update_audited(
@@ -405,8 +407,8 @@ def transition_donation(
             "donations",
             donation_id,
             f"donations.donation.{to_status}",
-            "status refund_reason",
-            (to_status, reason),
+            "status refund_reason refunded_on",
+            (to_status, reason, day.isoformat() if to_status == "refunded" else None),
         )
         return donation_detail(conn, donation_id, as_of=day)
 

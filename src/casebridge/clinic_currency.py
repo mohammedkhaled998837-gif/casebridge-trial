@@ -12,7 +12,7 @@ excluded: each grant carries its own saved currency.
 import sqlite3
 
 from .errors import ValidationError
-from .settings import currency_exponent
+from .settings import currency_exponent, normalise_currency
 
 _TABLE = "clinic_currency"
 # Grant tables hold money in the grant's own currency, not the
@@ -64,7 +64,7 @@ def set_currency(conn: sqlite3.Connection, currency: str, *, previous: str = "")
     A different currency is refused while amounts exist; with no
     amounts yet the clinic may still correct its choice.
     """
-    currency = (currency or "").strip().upper()
+    currency = normalise_currency(currency)
     if not currency:
         return saved_currency(conn)
     try:
@@ -74,7 +74,7 @@ def set_currency(conn: sqlite3.Connection, currency: str, *, previous: str = "")
             "currency must be an ISO 4217 currency code like EGP, JPY or KWD "
             f"(https://www.iso.org/iso-4217-currency-codes.html), not {currency!r}"
         ) from None
-    existing = saved_currency(conn) or (previous or "").strip().upper()
+    existing = saved_currency(conn) or normalise_currency(previous)
     if existing and existing != currency and amounts_exist(conn):
         raise ValidationError(
             f"clinic currency is {existing} and amounts are already recorded in it; "

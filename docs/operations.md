@@ -38,6 +38,9 @@ domain refusals, arguments, or client data. Install the extra with
 
 ## Health, metrics, logs
 
+- Before setup — no `--country` chosen yet — `health`/`status`/
+  `metrics` refuse with error code `setup_required` (exit 2) and a
+  message naming the first step. No default country is assumed.
 - `casebridge health` (alias `status`) reports SQLite integrity,
   schema version, aggregate counts, pending deadlines, waitlist
   depth, database size/permissions, and a `problems` list. Status is
@@ -150,6 +153,9 @@ casebridge --db clinic.db --json report-backups --as-of 2026-02-01 --stale-after
 
 ## Troubleshooting
 
+- `setup_required` (exit 2): setup not done yet (for example
+  `health` before any `--country` is chosen) — the message names
+  the first step; no default country is assumed.
 - `validation_error` (exit 2): malformed input — the message names
   the field. `rule_violation`/`conflict`/`invalid_state` (exit 1): a
   domain rule refused; the message states the rule.

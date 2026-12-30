@@ -6,10 +6,9 @@ the register report for the board. Operational risks only.
 """
 
 from datetime import date
-from typing import Any
 
 from . import helpers, listing, validation
-from .entries import Counts, OptText, Record, StrList
+from .entries import Counts, OptText, Record
 from .errors import StateError, ValidationError
 from .store import Store
 
@@ -190,22 +189,16 @@ def complete_action(
         return helpers.row_dict(helpers.get_row(conn, "risk_actions", action_id))
 
 
-def list_risks(store: Store, *, status: OptText = None, category: OptText = None) -> list[Record]:
-    clauses: StrList = []
-    params: list[Any] = []
-    if status is not None:
-        validation.require_choice(status, "status", RISK_STATUSES)
-        clauses.append("status = ?")
-        params.append(status)
-    if category is not None:
-        validation.require_choice(category, "category", RISK_CATEGORIES)
-        clauses.append("category = ?")
-        params.append(category)
-    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = store.conn.execute(
-        f"SELECT * FROM risks{where} ORDER BY likelihood * impact DESC, id", params
-    ).fetchall()
-    return [_view(helpers.row_dict(r)) for r in rows]
+def _derive_risk(entry: Record, _day: None) -> None:
+    entry.update(_view(entry))
+
+
+list_risks = listing.row_lister(
+    "risks|likelihood * impact DESC, id|status:str? category:str?",
+    "*",
+    ("choice:status;choice:category", RISK_STATUSES, RISK_CATEGORIES),
+    derive=_derive_risk,
+)
 
 
 def _risk_report_body(store: Store, when: date) -> Record:

@@ -89,6 +89,7 @@ def approve_order(
     store: Store, actor: str, order_id: int, *, approved_by_staff_id: int, on: object = None
 ) -> Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         order = helpers.fetch_status(conn, "purchase_orders", order_id, "draft", "purchase order")
         approver = helpers.get_row(conn, "staff", approved_by_staff_id)
@@ -120,6 +121,7 @@ def transition_order(
     """Mark received, or cancel while no live invoices exist."""
     actor, to_status = helpers.actor_choice(actor, to_status, "status", ("received", "cancelled"))
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         order = helpers.get_row(conn, "purchase_orders", order_id)
         if to_status == "received":
@@ -187,6 +189,7 @@ def add_invoice(
         if received_on is not None
         else date.today()
     )
+    validation.require_not_future(received, "received_on")
     due = validation.parse_date(due_on, "due_on") if due_on is not None else received
     if due < received:
         raise ValidationError("due_on must not be before received_on")
@@ -253,6 +256,7 @@ def transition_invoice(
     actor, to_status, day, dispute_note = helpers.transition_inputs(
         actor, to_status, INVOICE_STATUSES, on, dispute_note, "status/on/dispute_note"
     )
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         invoice = helpers.get_row(conn, "supplier_invoices", invoice_id)
         current = str(invoice["status"])

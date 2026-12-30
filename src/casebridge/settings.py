@@ -24,6 +24,7 @@ from .money import (
     currency_exponent as currency_exponent,
     format_entry_money as format_entry_money,
     format_money as format_money,
+    normalise_currency as normalise_currency,
     parse_money_minor as parse_money_minor,
 )
 
@@ -188,6 +189,11 @@ CHOICE_GUIDE = {
 }
 
 CHOICE_FIELDS = tuple(CHOICE_GUIDE)
+# Every choice but the borderline band must be a positive whole
+# number; the band has its own floor and is checked separately.
+POSITIVE_CHOICE_FIELDS = tuple(
+    name for name in CHOICE_FIELDS if name != "eligibility_borderline_percent"
+)
 
 
 def missing_choice_fields(data: object) -> tuple[str, ...]:
@@ -247,15 +253,7 @@ class UserChoiceSettings:
     clinic_currency: str = ""
 
     def __post_init__(self) -> None:
-        for name in (
-            "eligibility_base_cents",
-            "eligibility_per_person_cents",
-            "staff_capacity",
-            "receipt_threshold_cents",
-            "supervisor_threshold_cents",
-            "small_cell_threshold",
-            "attention_within_days",
-        ):
+        for name in POSITIVE_CHOICE_FIELDS:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValidationError(
@@ -364,7 +362,9 @@ def clinic_day_bounds(
     the first day up to, not including, clinic midnight after the
     last -- never the UTC date an instant was written in.
     """
-    zone = clinic_zone(clinic_timezone) or ZoneInfo("UTC")
+    # timezone.utc, not ZoneInfo("UTC"): the fallback must work even
+    # where no IANA database is installed (Windows without tzdata).
+    zone = clinic_zone(clinic_timezone) or timezone.utc
     start = datetime.combine(since, time.min, zone) if since is not None else None
     end = datetime.combine(until + timedelta(days=1), time.min, zone) if until is not None else None
     return start, end
@@ -431,16 +431,7 @@ def load_user_choices(path: str | Path) -> UserChoiceSettings:
         ) from None
     if not isinstance(data, dict):
         raise ValidationError(f"clinic choices file {path} must contain a JSON object")
-    fields = (
-        "eligibility_base_cents",
-        "eligibility_per_person_cents",
-        "eligibility_borderline_percent",
-        "staff_capacity",
-        "receipt_threshold_cents",
-        "supervisor_threshold_cents",
-        "small_cell_threshold",
-        "attention_within_days",
-    )
+    fields = CHOICE_FIELDS
     unknown = sorted(set(data) - set(fields) - {"clinic_timezone", "clinic_currency"})
     if unknown:
         raise ValidationError(

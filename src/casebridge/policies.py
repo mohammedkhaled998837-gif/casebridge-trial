@@ -30,9 +30,7 @@ def _active_staff_ids(conn: Conn) -> list[int]:
     ]
 
 
-def policy_detail(conn: Conn, policy_id: int, *, as_of: date | None = None) -> Record:
-    policy = helpers.row_dict(helpers.get_row(conn, "policies", policy_id))
-    day = as_of or date.today()
+def _policy_flags(conn: Conn, policy: Record, day: date, policy_id: int) -> None:
     acks = helpers.select_rows(
         conn,
         "policy_acknowledgements WHERE policy_id = ? ORDER BY acknowledged_on, id",
@@ -56,7 +54,9 @@ def policy_detail(conn: Conn, policy_id: int, *, as_of: date | None = None) -> R
         and review_due
         and day <= date.fromisoformat(str(review_due)) <= day + timedelta(days=30)
     )
-    return policy
+
+
+policy_detail = listing.detail_maker("policies", _policy_flags, id_name="policy_id")
 
 
 def add_policy(

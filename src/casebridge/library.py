@@ -201,31 +201,18 @@ def mark_lost(
         return audit_row(conn, actor, "library.lost", "library_loans", loan_id)
 
 
-def list_loans(
-    store: Store,
-    *,
-    item_id: int | None = None,
-    staff_id: int | None = None,
-    status: entries.OptText = None,
-    as_of: object = None,
-) -> list[entries.Record]:
-    result = listing.row_list(
-        store,
-        "library_loans|due_on, id",
-        "id, item_id, staff_id, loaned_on, due_on, returned_on, condition, status, lost_on",
-        (
-            ("choice", "status", status, LOAN_STATUSES),
-            ("day", as_of),
-            ("parent", "item_id", item_id, "library_items"),
-            ("parent", "staff_id", staff_id, "staff"),
-        ),
+def _derive_loan(entry: entries.Record, day: date) -> None:
+    entry["overdue"] = bool(
+        entry["status"] == "outstanding" and str(entry["due_on"]) < day.isoformat()
     )
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
-    for entry in result:
-        entry["overdue"] = bool(
-            entry["status"] == "outstanding" and str(entry["due_on"]) < day.isoformat()
-        )
-    return result
+
+
+list_loans = listing.row_lister(
+    "library_loans|due_on, id|item_id:int? staff_id:int? status:str? as_of:object",
+    "id, item_id, staff_id, loaned_on, due_on, returned_on, condition, status, lost_on",
+    ("choice:status;day;parent:item_id:library_items;parent:staff_id:staff", LOAN_STATUSES),
+    derive=_derive_loan,
+)
 
 
 def _library_report_body(store: Store, day: date) -> entries.Record:

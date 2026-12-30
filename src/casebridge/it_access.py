@@ -234,30 +234,16 @@ def renew_licence(
         )
 
 
-def list_systems(
-    store: Store,
-    *,
-    status: str | None = None,
-    category: str | None = None,
-    as_of: object = None,
-    renewal_window_days: int | None = None,
-) -> list[entries.Record]:
-    """IT systems; renewal due-soon judged only by the clinic's window.
-
-    ``renewal_window_days`` is the clinic's own choice; omitted,
-    ``renewal_due`` is not assessed (``None``).
-    """
-    return listing.detail_list(
-        store,
-        "it_systems|name, id",
-        system_detail,
-        (
-            ("day", as_of),
-            ("choice", "status", status, SYSTEM_STATUSES),
-            ("choice", "category", category, SYSTEM_CATEGORIES),
-        ),
-        detail_kwargs={"renewal_window_days": _renewal_window(renewal_window_days)},
-    )
+# IT systems; renewal due-soon judged only by the clinic's window
+# (``renewal_window_days`` omitted means it is not assessed).
+list_systems = listing.detail_lister(
+    "it_systems|name, id|status:str? category:str? as_of:object renewal_window_days:int?",
+    system_detail,
+    ("day;choice:status;choice:category", SYSTEM_STATUSES, SYSTEM_CATEGORIES),
+    detail_kwargs=lambda values: {
+        "renewal_window_days": _renewal_window(values["renewal_window_days"])
+    },
+)
 
 
 def grant_detail(conn: entries.Conn, grant_id: int, *, as_of: date | None = None) -> entries.Record:

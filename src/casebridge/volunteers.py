@@ -74,9 +74,7 @@ def _training_state(conn: Conn, volunteer_id: int, as_of: date) -> Record:
     }
 
 
-def volunteer_detail(conn: Conn, volunteer_id: int, *, as_of: date | None = None) -> Record:
-    day = as_of or date.today()
-    volunteer = helpers.row_dict(helpers.get_row(conn, "volunteers", volunteer_id))
+def _volunteer_flags(conn: Conn, volunteer: Record, day: date, volunteer_id: int) -> None:
     volunteer["language_list"] = volunteer["languages"].split(",") if volunteer["languages"] else []
     volunteer["skill_list"] = volunteer["skills"].split(",") if volunteer["skills"] else []
     volunteer["training"] = _training_state(conn, volunteer_id, day)
@@ -101,7 +99,9 @@ def volunteer_detail(conn: Conn, volunteer_id: int, *, as_of: date | None = None
     volunteer["hours_entries"] = int(totals["entries"])
     volunteer["total_minutes"] = int(totals["minutes"])
     volunteer["total_hours"] = round(int(totals["minutes"]) / 60, 2)
-    return volunteer
+
+
+volunteer_detail = listing.detail_maker("volunteers", _volunteer_flags, id_name="volunteer_id")
 
 
 def add_volunteer(
@@ -253,20 +253,20 @@ def transition_volunteer(
         )
 
 
-def assign_supervisor(store: Store, actor: str, volunteer_id: int, *, supervisor_id: int) -> Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        volunteer = helpers.get_row(conn, "volunteers", volunteer_id)
-        if volunteer["status"] in ("exited", "rejected"):
-            raise StateError(f"volunteer {volunteer_id} is {volunteer['status']}")
-        supervisor = helpers.get_row(conn, "staff", supervisor_id)
-        if not supervisor["active"]:
-            raise RuleError(f"supervisor {supervisor_id} is inactive")
-        helpers.update_fields(conn, "volunteers", volunteer_id, "supervisor_id", (supervisor_id,))
-        helpers.audit(
-            conn, actor, "volunteer.supervisor", "volunteers", volunteer_id, str(supervisor_id)
-        )
-        return volunteer_detail(conn, volunteer_id)
+def _assign_supervisor_body(
+    conn: Conn, volunteer: Record, volunteer_id: int, supervisor_id: int
+) -> tuple[Record, str]:
+    if volunteer["status"] in ("exited", "rejected"):
+        raise StateError(f"volunteer {volunteer_id} is {volunteer['status']}")
+    supervisor = helpers.get_row(conn, "staff", supervisor_id)
+    if not supervisor["active"]:
+        raise RuleError(f"supervisor {supervisor_id} is inactive")
+    return {"supervisor_id": supervisor_id}, str(supervisor_id)
+
+
+assign_supervisor = listing.assign_maker(
+    "volunteers", "volunteer.supervisor", volunteer_detail, _assign_supervisor_body
+)
 
 
 # --- training --------------------------------------------------------

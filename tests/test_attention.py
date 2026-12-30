@@ -160,3 +160,27 @@ def test_attention_caseload_credentials_items(clinic):
     report = attention.attention_report(store, as_of="2026-03-01", choices=CHOICES)
     areas = {item["area"] for item in report["items"]}
     assert {"wellbeing", "impact", "interpreter_qa", "partnerships"} <= areas
+
+
+def test_attention_builders_declared_in_order():
+    from casebridge.attention_registry import ATTENTION_BUILDERS
+
+    names = [getattr(builder, "__name__", "equipment") for builder in ATTENTION_BUILDERS]
+    assert names[:15] == [
+        "education_attention",
+        "complaints_attention",
+        "policies_attention",
+        "assets_attention",
+        "finance_ops_attention",
+        "rota_safety_attention",
+        "rooms_travel_attention",
+        "training_attention",
+        "interpreters_transport_attention",
+        "translation_archive_attention",
+        "visitors_utilities_attention",
+        "fire_cleaning_attention",
+        "pat_reminders_attention",
+        "asbestos_coshh_attention",
+        "air_continuity_attention",
+    ]
+    assert len(names) > 15

@@ -30,6 +30,18 @@ class ValidationError(CasebridgeError):
     exit_code = 2
 
 
+class SetupRequiredError(ValidationError):
+    """Setup has not been done yet; the message names the first step.
+
+    Exit 2 like other unusable-environment input, with its own
+    stable code so a first-run user (or a script) can tell "not
+    set up yet" apart from a malformed value. Documented in
+    docs/operations.md.
+    """
+
+    code = "setup_required"
+
+
 class NotFoundError(CasebridgeError):
     code = "not_found"
     exit_code = 1

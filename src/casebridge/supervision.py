@@ -9,7 +9,6 @@ and which supervisors carry how many supervisees. Operations only.
 """
 
 from datetime import date, timedelta
-from typing import Any
 
 from . import helpers, listing, validation
 from .audit_tail import audit_row
@@ -325,24 +324,20 @@ def transition_action(
         )
 
 
-def list_actions(store: Store, *, status: object = None, as_of: object = None) -> list[Record]:
-    day = validation.optional_date(as_of, "as_of") or date.today()
-    sql = "SELECT * FROM supervision_actions"
-    params: list[Any] = []
-    if status is not None:
-        sql += " WHERE status = ?"
-        params.append(validation.require_choice(status, "status", ACTION_STATUSES))
-    rows = store.conn.execute(sql + " ORDER BY due_on IS NULL, due_on, id", params).fetchall()
-    result = []
-    for row in rows:
-        entry = helpers.row_dict(row)
-        entry["overdue"] = bool(
-            entry["status"] in ("open", "deferred")
-            and entry["due_on"]
-            and entry["due_on"] < day.isoformat()
-        )
-        result.append(entry)
-    return result
+def _derive_action(entry: Record, day: date) -> None:
+    entry["overdue"] = bool(
+        entry["status"] in ("open", "deferred")
+        and entry["due_on"]
+        and entry["due_on"] < day.isoformat()
+    )
+
+
+list_actions = listing.row_lister(
+    "supervision_actions|due_on IS NULL, due_on, id|status:object as_of:object",
+    "*",
+    ("day;choice:status", ACTION_STATUSES),
+    derive=_derive_action,
+)
 
 
 def _supervision_report_body(store: Store, day: date) -> Record:

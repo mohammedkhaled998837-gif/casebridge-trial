@@ -20,16 +20,13 @@ from . import (
     reminders,
     water_safety,
 )
-from .attention_common import Item, item_adder
+from .attention_common import Item, ItemAdder, item_adder
+from .makers import attention_maker
 from .store import Store
 
 
 # Round 22: Round-22 attention items: PAT, reminders, parking, library.
-def pat_reminders_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _pat_reminders_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     pat = pat_testing.pat_report(store, as_of=day)
     for entry in pat["out_of_service"]:
         add.high(
@@ -97,15 +94,13 @@ def pat_reminders_attention(store: Store, day: date) -> list[Item]:
     lib = library.library_report(store, as_of=day)
     for entry in lib["overdue_loans"]:
         add.medium("library", f"library loan {entry['id']} was due {entry['due_on']}", entry["id"])
-    return items
+
+
+pat_reminders_attention = attention_maker(_pat_reminders_attention_body)
 
 
 # Round 23: Round-23 attention items: water, emergency lighting, DSE, access.
-def water_access_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _water_access_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     water = water_safety.water_report(store, as_of=day)
     for entry in water["out_of_service"]:
         add.high(
@@ -163,7 +158,9 @@ def water_access_attention(store: Store, day: date) -> list[Item]:
             f"access {entry['kind']} {entry['code']} inspection is overdue",
             int(entry["equipment_id"]),
         )
-    return items
+
+
+water_access_attention = attention_maker(_water_access_attention_body)
 
 
 # Round 24: Round-24 attention items: asbestos, COSHH, lost property, Gift Aid.
@@ -230,11 +227,7 @@ def asbestos_coshh_attention(store: Store, day: date) -> list[Item]:
 
 
 # Round 25: Round-25 attention items: pest, gritting, air quality, continuity.
-def air_continuity_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _air_continuity_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     pest = pest_control.pest_report(store, as_of=day)
     for entry in pest["in_treatment"]:
         add.high(
@@ -285,4 +278,6 @@ def air_continuity_attention(store: Store, day: date) -> list[Item]:
             f"continuity action {entry['action_id']} overdue since {entry['due_on']}",
             int(entry["action_id"]),
         )
-    return items
+
+
+air_continuity_attention = attention_maker(_air_continuity_attention_body)

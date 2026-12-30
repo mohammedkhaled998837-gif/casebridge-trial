@@ -20,16 +20,13 @@ from . import (
     probono,
     procurement_orders,
 )
-from .attention_common import Item, item_adder
+from .attention_common import ItemAdder
+from .makers import attention_maker
 from .store import Store
 
 
 # Round 10: Round-10 attention items: education, pathways, journey, accreditation.
-def education_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _education_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     edu = education.education_report(store, as_of=day)
     for session in edu["overdue_open_sessions"]:
         add.medium(
@@ -116,15 +113,13 @@ def education_attention(store: Store, day: date) -> list[Item]:
                 f" {cycle['mandatory_unmet']} mandatory criterion/criteria unmet",
                 cycle["cycle_id"],
             )
-    return items
+
+
+education_attention = attention_maker(_education_attention_body)
 
 
 # Round 11: Round-11 attention items: probono, limitation diary, complaints, milestones.
-def complaints_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _complaints_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     # Stale offers are judged in the main attention report against
     # the clinic's attention window; here only capacity is assessed.
     panel = probono.probono_report(store, as_of=day, stale_offer_days=None)
@@ -202,15 +197,13 @@ def complaints_attention(store: Store, day: date) -> list[Item]:
             f"{milestone_report['totals']['blocked']} grant milestone(s) blocked"
             " by an unverified dependency",
         )
-    return items
+
+
+complaints_attention = attention_maker(_complaints_attention_body)
 
 
 # Round 12: Round-12 attention items: absence, correspondence, policies, procurement.
-def policies_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _policies_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     absence_report = absence.absence_report(store, as_of=day)
     for entry in absence_report["uncovered"]:
         add(
@@ -283,15 +276,13 @@ def policies_attention(store: Store, day: date) -> list[Item]:
             f"{procurement['totals']['orders_awaiting_approval']}"
             " purchase order(s) awaiting approval",
         )
-    return items
+
+
+policies_attention = attention_maker(_policies_attention_body)
 
 
 # Round 13: Round-13 attention items: CPD, assets, data protection, insurance.
-def assets_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = []
-
-    add = item_adder(items)
-
+def _assets_attention_body(store: Store, day: date, add: ItemAdder) -> None:
     cpd_report = cpd.cpd_report(store, as_of=day)
     for entry in cpd_report["unmet"]:
         if entry["period_over"]:
@@ -387,4 +378,6 @@ def assets_attention(store: Store, day: date) -> list[Item]:
             f"insurance claim {claim['claim_ref']} open for {claim['age_days']} days",
             claim["id"],
         )
-    return items
+
+
+assets_attention = attention_maker(_assets_attention_body)

@@ -439,15 +439,17 @@ def complete_batch(
         return batch_detail(conn, batch_id)
 
 
-def cancel_batch(store: Store, actor: str, batch_id: int) -> entries.Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        batch = helpers.get_row(conn, "destruction_batches", batch_id)
-        if batch["status"] not in ("planned", "approved"):
-            raise StateError(f"batch {batch_id} is {batch['status']}")
-        helpers.update_fields(conn, "destruction_batches", batch_id, "status", ("cancelled",))
-        helpers.audit(conn, actor, "records.batch_cancel", "destruction_batches", batch_id)
-        return batch_detail(conn, batch_id)
+def _cancel_batch_body(
+    conn: entries.Conn, batch: entries.Record, batch_id: int
+) -> tuple[entries.Record, str]:
+    if batch["status"] not in ("planned", "approved"):
+        raise StateError(f"batch {batch_id} is {batch['status']}")
+    return {"status": "cancelled"}, ""
+
+
+cancel_batch = listing.cancel_maker(
+    "destruction_batches", "records.batch_cancel", batch_detail, _cancel_batch_body
+)
 
 
 list_batches = listing.detail_lister(

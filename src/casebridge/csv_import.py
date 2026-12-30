@@ -21,23 +21,7 @@ from pathlib import Path
 
 from . import helpers
 from .csv_exports import EXPORT_QUERIES as _EXPORT_QUERIES
-from .csv_import_rows import (
-    _ROW_IMPORTERS,
-    CSV_SCHEMAS,
-    _bounded_income,
-    _duplicate_reason,
-    _import_board_member_row,
-    _import_intake_row,
-    _import_location_row,
-    _import_partner_row,
-    _import_person_row,
-    _import_programme_row,
-    _import_staff_row,
-    _import_volunteer_row,
-    _parse_bool_cell,
-    _parse_int_cell,
-    _validate_header,
-)
+from .csv_import_rows import _ROW_IMPORTERS, CSV_SCHEMAS, _duplicate_reason, _validate_header
 from .entries import Record
 from .errors import CasebridgeError, ValidationError
 from .import_files import decode_csv_bytes
@@ -47,18 +31,7 @@ from .store import Store
 __all__ = [
     "CSV_SCHEMAS",
     "_ROW_IMPORTERS",
-    "_bounded_income",
     "_duplicate_reason",
-    "_import_board_member_row",
-    "_import_intake_row",
-    "_import_location_row",
-    "_import_partner_row",
-    "_import_person_row",
-    "_import_programme_row",
-    "_import_staff_row",
-    "_import_volunteer_row",
-    "_parse_bool_cell",
-    "_parse_int_cell",
     "_validate_header",
     "export_csv_text",
     "import_csv_file",
@@ -244,12 +217,16 @@ def _import_csv_text(
         if ";" in header_line and "," not in header_line
         else ","
     )
-    # strict=True: an unclosed quote must refuse the file plainly,
-    # not swallow the opponent cell and every following row into one
-    # cell in silence. Rows are read whole before any is applied, so
-    # a malformed quote imports nothing, not even the good rows
-    # before it.
+    # strict=True: an unclosed quote must stop the file plainly, not
+    # swallow every following row into one cell in silence. The
+    # field-size limit is raised to the file's own length for this
+    # read only, so a very long cell fails its row naming the cell
+    # instead of escaping as a raw csv error; the file is already
+    # in memory. Rows are read whole before any row is touched, so
+    # a malformed file imports nothing.
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), delimiter=delimiter, strict=True)
+    previous_limit = csv.field_size_limit()
+    csv.field_size_limit(max(previous_limit, len(text)))
     try:
         header = _validate_header(entity, reader.fieldnames)
         # Header validation strips spaces around column names (a sheet
@@ -259,7 +236,9 @@ def _import_csv_text(
         reader.fieldnames = header
         raw_rows = [(reader.line_num, raw_row) for raw_row in reader]
     except csv.Error as error:
-        raise _unclosed_quote_error(error, reader.line_num or 1) from None
+        raise _unclosed_quote_error(error, reader.reader.line_num or reader.line_num or 1) from None
+    finally:
+        csv.field_size_limit(previous_limit)
     importer = _ROW_IMPORTERS[entity]
     imported: list[int] = []
     failures: list[Record] = []

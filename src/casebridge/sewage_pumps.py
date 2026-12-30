@@ -28,11 +28,6 @@ def _derived(item: Record, latest: OptRecord) -> None:
         and item["status"] == "in_use"
         and 0 < int(latest["pumps_failed"]) < int(item["pump_count"])
     )
-    item["high_level"] = bool(
-        latest and active and int(latest["level_pct"]) >= int(item["high_level_pct"])
-    )
-    item["float_faulty"] = bool(latest and active and not int(latest["float_switch_ok"]))
-    item["alarm_faulty"] = bool(latest and active and not int(latest["high_level_alarm_ok"]))
 
 
 def _record_checks(row: Row, values: Counts, flags: dict[str, bool], outcome: str) -> None:
@@ -53,6 +48,10 @@ install(
     SPECS[3],
     LifecycleHooks(
         derived=_derived,
+        derived_flags=(
+            "high_level:level_pct>=high_level_pct float_faulty:!float_switch_ok "
+            "alarm_faulty:!high_level_alarm_ok"
+        ),
         record_checks=_record_checks,
         sound_rules="pumps_failed<pump_count flag:float_switch_ok",
         entry_keys=tuple(

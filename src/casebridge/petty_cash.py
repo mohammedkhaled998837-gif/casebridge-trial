@@ -24,12 +24,15 @@ TRANSACTION_KINDS = ("top_up", "spend", "refund")
 CATEGORIES = tuple("postage travel stationery refreshments cleaning client_expenses other".split())
 
 
-def _balance(conn: entries.Conn, float_id: int) -> int:
+def _balance(conn: entries.Conn, float_id: int, as_of: date | None = None) -> int:
+    # A balance as of a day counts movements up to that day only:
+    # [start, as_of] by occurred date, never a later movement.
     row = conn.execute(
         "SELECT COALESCE(SUM(CASE kind WHEN 'spend' THEN -amount_cents"
         " ELSE amount_cents END), 0) FROM petty_transactions"
-        " WHERE float_id = ? AND status = 'recorded'",
-        (float_id,),
+        " WHERE float_id = ? AND status = 'recorded'"
+        " AND (? IS NULL OR occurred_on <= ?)",
+        (float_id, as_of.isoformat() if as_of else None, as_of.isoformat() if as_of else None),
     ).fetchone()
     return int(row[0])
 
@@ -40,7 +43,7 @@ def _float_flags(conn: entries.Conn, petty: entries.Record, day: date, float_id:
         petty["premises_name"] = helpers.row_name(conn, "premises", petty["premises_id"])
     else:
         petty["premises_name"] = None
-    petty["balance_cents"] = _balance(conn, float_id)
+    petty["balance_cents"] = _balance(conn, float_id, as_of=day)
     transactions = helpers.child_rows(conn, "petty_transactions|float_id|occurred_on, id", float_id)
     petty.update(transactions=transactions, transaction_count=len(transactions))
     reconciliations = helpers.child_rows(
@@ -84,7 +87,9 @@ def add_float(
 ) -> entries.Record:
     actor, code = helpers.actor_code(actor, code, 40)
     limit_cents = validation.require_int(limit_cents, "limit_cents", minimum=1, maximum=10_000_000)
-    opened = validation.optional_date(opened_on, "opened_on") or date.today()
+    opened = validation.require_not_future(
+        validation.optional_date(opened_on, "opened_on") or date.today(), "opened_on"
+    )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         helpers.active_staff(conn, custodian_staff_id)
@@ -105,7 +110,7 @@ def close_float(
     store: Store, actor: str, float_id: int, *, on: object = None, note: str = ""
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         petty = helpers.get_row(conn, "petty_floats", float_id)
@@ -155,7 +160,9 @@ def record_transaction(
     amount_cents = validation.require_int(
         amount_cents, "amount_cents", minimum=1, maximum=10_000_000
     )
-    day = validation.optional_date(occurred_on, "occurred_on") or date.today()
+    day = validation.require_not_future(
+        validation.optional_date(occurred_on, "occurred_on") or date.today(), "occurred_on"
+    )
     description = validation.optional_text(description, "description")
     receipt_ref = validation.optional_text(receipt_ref, "receipt_ref", max_len=120)
     note = validation.optional_text(note, "note")
@@ -240,7 +247,9 @@ def reconcile_float(
     counted_cents = validation.require_int(
         counted_cents, "counted_cents", minimum=0, maximum=10_000_000
     )
-    day = validation.optional_date(counted_on, "counted_on") or date.today()
+    day = validation.require_not_future(
+        validation.optional_date(counted_on, "counted_on") or date.today(), "counted_on"
+    )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         petty = helpers.get_row(conn, "petty_floats", float_id)
@@ -279,7 +288,7 @@ def resolve_variance(
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
     resolution_note = validation.require_text(resolution_note, "resolution_note")
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         rec = helpers.get_row(conn, "petty_reconciliations", reconciliation_id)
         if rec["status"] != "variance":

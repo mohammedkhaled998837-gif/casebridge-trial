@@ -326,7 +326,7 @@ def test_pettycash_training_cli_flow(tmp_path, capsys):
     # Health and metrics carry pettycash training counts.
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     assert health["active_petty_floats"] == 1
     assert health["originals_held"] == 0
     assert main(["--db", str(db), "--country", "United Kingdom", "metrics"]) == 0

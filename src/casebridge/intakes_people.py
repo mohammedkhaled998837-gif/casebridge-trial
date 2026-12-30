@@ -5,7 +5,6 @@ from .audit_tail import audit_row
 from .entries import Conn, OptText, Record, Row
 from .errors import RuleError
 from .intakes_conflicts import _conflict_hits, _conflict_state, _near_name
-from .listing_declared import ListFilter
 from .settings import UserChoiceSettings
 from .store import Store
 
@@ -435,16 +434,6 @@ def get_intake(store: Store, intake_id: int) -> Record:
     return intake_detail(store.conn, intake_id)
 
 
-def list_intakes(store: Store, *, status: str | None = None) -> list[Record]:
-    """Intakes, optionally by status; a bogus status is refused by
-    name instead of silently reading as 'none waiting'."""
-    filters: tuple[ListFilter, ...] = ()
-    if status is not None:
-        validation.require_choice(status, "status", INTAKE_STATUSES)
-        filters = (("eq", "status", status),)
-    return listing.detail_list(store, "intakes|received_on, id", intake_detail, filters)
-
-
 INTAKE_STATUSES = ("new", "screening", "conflict_pending", "accepted", "declined")
 
 
@@ -460,3 +449,9 @@ def intake_detail(conn: Conn, intake_id: int) -> Record:
     intake["person_name"] = person["full_name"]
     intake["person_language"] = person["language"]
     return intake
+
+
+# Intakes by status; a bogus status is refused by name.
+list_intakes = listing.detail_lister(
+    "intakes|received_on, id|status:str?", intake_detail, ("choice:status", INTAKE_STATUSES)
+)

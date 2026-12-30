@@ -15,6 +15,7 @@ report entries or audit details.
 from datetime import date
 
 from . import helpers, listing, validation
+from .audit_tail import expire_sweep
 from .entries import Conn, Counts, Record
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -246,27 +247,18 @@ def expire_vouchers(store: Store, actor: str, *, as_of: object = None) -> Record
     """Sweep issued vouchers past expiry to expired; returns the count."""
     actor, day = helpers.actor_day(actor, as_of, "as_of")
     with store.write() as conn:
-        rows = helpers.query_dicts(
+        expired = expire_sweep(
             conn,
-            "SELECT id FROM transport_vouchers WHERE status = 'issued'"
-            " AND expires_on IS NOT NULL AND expires_on < ? ORDER BY id",
-            (day.isoformat(),),
+            actor,
+            "transport_vouchers",
+            "status = 'issued' AND expires_on IS NOT NULL AND expires_on < ?",
+            day,
+            "transport.expire",
+            "expired",
+            status="expired",
+            resolved_on=day.isoformat(),
         )
-        for row in rows:
-            conn.execute(
-                "UPDATE transport_vouchers SET status = 'expired', resolved_on = ?, updated_at = ?"
-                " WHERE id = ?",
-                (day.isoformat(), helpers.now_iso(), helpers.row_int(row, "id")),
-            )
-            helpers.audit(
-                conn,
-                actor,
-                "transport.expire",
-                "transport_vouchers",
-                helpers.row_int(row, "id"),
-                "expired",
-            )
-        return helpers.report_dict(day, expired=len(rows))
+        return helpers.report_dict(day, expired=len(expired))
 
 
 list_batches = listing.detail_lister(

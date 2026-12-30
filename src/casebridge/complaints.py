@@ -90,10 +90,11 @@ def add_complaint(
     handler_staff_id: int | None = None,
 ) -> Record:
     actor, summary = helpers.actor_text(actor, summary, "summary", 2000)
-    received = (
+    received = validation.require_not_future(
         validation.parse_date(received_on, "received_on")
         if received_on is not None
-        else date.today()
+        else date.today(),
+        "received_on",
     )
     category = validation.require_choice(category, "category", CATEGORIES)
     channel = validation.require_choice(channel, "channel", CHANNELS)
@@ -142,24 +143,19 @@ def add_complaint(
         return complaint_detail(conn, complaint_id, as_of=received)
 
 
-def assign_handler(store: Store, actor: str, complaint_id: int, *, handler_staff_id: int) -> Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        complaint = helpers.get_row(conn, "complaints", complaint_id)
-        if complaint["status"] == "closed":
-            raise StateError(f"complaint {complaint_id} is closed")
-        matter_id = helpers.row_int(complaint, "matter_id") if complaint["matter_id"] else None
-        _check_handler(conn, handler_staff_id, matter_id)
-        helpers.update_audited(
-            conn,
-            actor,
-            "complaints",
-            complaint_id,
-            "complaint.assign",
-            handler_staff_id=handler_staff_id,
-            audit_detail=f"handler={handler_staff_id}",
-        )
-        return complaint_detail(conn, complaint_id)
+def _assign_handler_body(
+    conn: Conn, complaint: Record, complaint_id: int, handler_staff_id: int
+) -> tuple[Record, str]:
+    if complaint["status"] == "closed":
+        raise StateError(f"complaint {complaint_id} is closed")
+    matter_id = helpers.row_int(complaint, "matter_id") if complaint["matter_id"] else None
+    _check_handler(conn, handler_staff_id, matter_id)
+    return {"handler_staff_id": handler_staff_id}, f"handler={handler_staff_id}"
+
+
+assign_handler = listing.assign_maker(
+    "complaints", "complaint.assign", complaint_detail, _assign_handler_body
+)
 
 
 def transition_complaint(
@@ -175,6 +171,7 @@ def transition_complaint(
     actor, to_status, day, response_summary = helpers.transition_inputs(
         actor, to_status, STATUSES, on, response_summary, "status/on/response_summary:2000"
     )
+    validation.require_not_future(day, "on")
     outcome = validation.optional_text(outcome, "outcome", max_len=50)
     if outcome:
         outcome = validation.require_choice(outcome, "outcome", OUTCOMES)
@@ -288,7 +285,9 @@ def resolve_action(
         evidence,
         note_field="evidence",
     )
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     if to_status == "done" and not evidence:
         raise ValidationError("evidence is required to mark a learning action done")
     with store.write() as conn:

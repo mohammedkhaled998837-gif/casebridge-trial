@@ -54,6 +54,7 @@ def disbursement_detail(
 ) -> entries.Record:
     item = helpers.row_dict(helpers.get_row(conn, "matter_disbursements", disbursement_id))
     day = as_of or date.today()
+    helpers.present_payment_as_of(item, day)
     item["outstanding_cents"] = (
         helpers.row_int(item, "amount_cents") - helpers.row_int(item, "recovered_cents")
         if item["status"] in ("paid", "recovered")
@@ -173,6 +174,7 @@ def pay_disbursement(
     store: Store, actor: str, disbursement_id: int, *, on: object = None
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         item = helpers.get_row(conn, "matter_disbursements", disbursement_id)
         if item["status"] != "approved":
@@ -180,7 +182,12 @@ def pay_disbursement(
         if item["decided_on"] and day < helpers.row_date(item, "decided_on"):
             raise ValidationError("payment date cannot precede the approval date")
         helpers.update_fields(
-            conn, "matter_disbursements", disbursement_id, status="paid", paid_on=day
+            conn,
+            "matter_disbursements",
+            disbursement_id,
+            status="paid",
+            paid_on=day,
+            payment_reversed_on=None,
         )
         helpers.audit(
             conn, actor, "disbursements.paid", "matter_disbursements", disbursement_id, ""
@@ -199,6 +206,7 @@ def record_recovery(
 ) -> entries.Record:
     actor, amount_cents = helpers.actor_int(actor, amount_cents, "amount_cents", 1, 1_000_000_000)
     day, note = helpers.day_note(on, "on", note)
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         item = helpers.get_row(conn, "matter_disbursements", disbursement_id)
         if item["status"] != "paid":
@@ -273,6 +281,7 @@ from .expense_claims import (  # noqa: E402
     list_expense_claims as list_expense_claims,
     matter_cost_summary as matter_cost_summary,
     pay_expense_claim as pay_expense_claim,
+    reverse_expense_payment as reverse_expense_payment,
     submit_expense_claim as submit_expense_claim,
 )
 
@@ -308,17 +317,26 @@ def reverse_disbursement_decision(
 
 
 def reverse_disbursement_payment(
-    store: Store, actor: str, disbursement_id: int, *, reason: str
+    store: Store, actor: str, disbursement_id: int, *, reason: str, on: object = None
 ) -> entries.Record:
     actor, reason = helpers.actor_text(actor, reason, "reason", 1000)
+    day = validation.require_not_future(validation.as_of_day(on, "on"), "on")
     with store.write() as conn:
         item = helpers.get_row(conn, "matter_disbursements", disbursement_id)
         if item["status"] != "paid":
             raise StateError(f"disbursement {disbursement_id} is {item['status']}; not paid")
         if helpers.row_int(item, "recovered_cents"):
             raise RuleError("recovery already recorded; reverse recovery first")
+        if item["paid_on"] and day < helpers.row_date(item, "paid_on"):
+            raise ValidationError("reversal date cannot precede the payment date")
+        # paid_on stays: the reversal is its own dated movement, so
+        # a report for the payment month still shows it paid.
         helpers.update_fields(
-            conn, "matter_disbursements", disbursement_id, status="approved", paid_on=None
+            conn,
+            "matter_disbursements",
+            disbursement_id,
+            status="approved",
+            payment_reversed_on=day,
         )
         helpers.audit(
             conn,

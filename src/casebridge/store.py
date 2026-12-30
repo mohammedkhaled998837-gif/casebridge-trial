@@ -8,14 +8,77 @@ the service layer runs inside :meth:`Store.write`, which takes
 
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any, TypeVar, overload
 
 from .errors import ValidationError
 from .schema import MIGRATIONS
 
-SCHEMA_VERSION = 44
+SCHEMA_VERSION = 46
+
+# SQLite integers are signed 64-bit. A pasted record number with
+# extra digits overflows the bind and leaks as a raw OverflowError:
+# the CLI calls it an unexpected internal error and the screen,
+# which catches only named errors, drops the reply. Refuse it by
+# name at the one place every bind passes through.
+_SQLITE_INT_MIN = -(2**63)
+_SQLITE_INT_MAX = 2**63 - 1
+
+
+def _check_bind_values(parameters: Any) -> None:
+    values = list(parameters.values()) if isinstance(parameters, Mapping) else parameters
+    if isinstance(values, Sequence) and not isinstance(values, (str, bytes)):
+        for value in values:
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and not (_SQLITE_INT_MIN <= value <= _SQLITE_INT_MAX)
+            ):
+                raise ValidationError(
+                    "that number is too large to be a record number; check the number you typed"
+                )
+
+
+class _GuardedCursor(sqlite3.Cursor):
+    def execute(self, sql: str, parameters: Any = (), /) -> "_GuardedCursor":
+        _check_bind_values(parameters)
+        return super().execute(sql, parameters)
+
+    def executemany(self, sql: str, seq_of_parameters: Any, /) -> "_GuardedCursor":
+        rows = list(seq_of_parameters)
+        for parameters in rows:
+            _check_bind_values(parameters)
+        return super().executemany(sql, rows)
+
+
+_CursorT = TypeVar("_CursorT", bound=sqlite3.Cursor)
+
+
+class _GuardedConnection(sqlite3.Connection):
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        _check_bind_values(parameters)
+        return super().execute(sql, parameters)
+
+    def executemany(self, sql: str, seq_of_parameters: Any, /) -> sqlite3.Cursor:
+        rows = list(seq_of_parameters)
+        for parameters in rows:
+            _check_bind_values(parameters)
+        return super().executemany(sql, rows)
+
+    @overload
+    def cursor(self, factory: None = None) -> _GuardedCursor: ...
+
+    @overload
+    def cursor(self, factory: Callable[[sqlite3.Connection], _CursorT]) -> _CursorT: ...
+
+    def cursor(
+        self, factory: Callable[[sqlite3.Connection], _CursorT] | None = None
+    ) -> _CursorT | _GuardedCursor:
+        if factory is None:
+            return super().cursor(_GuardedCursor)
+        return super().cursor(factory)
 
 
 class Store:
@@ -28,7 +91,10 @@ class Store:
         existed = self.path.exists()
         try:
             self.conn = sqlite3.connect(
-                str(self.path), isolation_level=None, check_same_thread=check_same_thread
+                str(self.path),
+                isolation_level=None,
+                check_same_thread=check_same_thread,
+                factory=_GuardedConnection,
             )
         except sqlite3.Error as exc:
             raise ValidationError(f"cannot open database {self.path}: {exc}") from None

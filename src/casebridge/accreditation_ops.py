@@ -5,6 +5,7 @@ from datetime import date
 from . import entries, helpers, listing, validation
 from .accreditation import (
     ACTION_STATUSES,
+    CRITERION_CATEGORIES,
     CYCLE_STATUSES,
     FRAMEWORK_STATUSES,
     VISIT_STATUSES,
@@ -305,17 +306,8 @@ list_actions = listing.row_lister(
 )
 
 
-def list_criteria(
-    store: Store, *, framework_id: object, category: object = None
-) -> list[entries.Record]:
-    from .accreditation import CRITERION_CATEGORIES
-
-    return listing.row_list(
-        store,
-        "accreditation_criteria|code",
-        "*",
-        (
-            ("parent", "framework_id", framework_id, "accreditation_frameworks"),
-            ("choice", "category", category, CRITERION_CATEGORIES),
-        ),
-    )
+list_criteria = listing.row_lister(
+    "accreditation_criteria|code|framework_id:object! category:object",
+    "*",
+    ("parent:framework_id:accreditation_frameworks;choice:category", CRITERION_CATEGORIES),
+)

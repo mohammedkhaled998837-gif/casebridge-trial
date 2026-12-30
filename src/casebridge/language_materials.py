@@ -1,9 +1,8 @@
 """Translated materials, language requests, and the access report."""
 
 from datetime import date
-from typing import Any
 
-from . import entries, helpers, validation
+from . import entries, helpers, listing, validation
 from .audit_tail import audit_row
 from .errors import RuleError, StateError
 from .language_access import list_provisions
@@ -13,6 +12,19 @@ MATERIAL_FORMATS = ("leaflet", "letter", "form", "web_page", "poster", "audio", 
 MATERIAL_STATUSES = ("draft", "published", "under_review", "withdrawn")
 REQUEST_CONTEXTS = ("intake", "appointment", "session", "outreach", "correspondence", "other")
 REQUEST_STATUSES = ("open", "fulfilled", "unmet", "cancelled")
+
+
+def _review_dates(reviewed_on: object, review_due_on: object) -> tuple[date | None, date | None]:
+    """The material review date pair, parsed in field order."""
+    reviewed = validation.optional_date(reviewed_on, "reviewed_on")
+    due = validation.optional_date(review_due_on, "review_due_on")
+    return reviewed, due
+
+
+def _require_published_review(status: str, reviewed: object) -> None:
+    """A published material must carry the date it was reviewed."""
+    if status == "published" and not reviewed:
+        raise RuleError("publishing a translated material requires a reviewed_on date")
 
 
 def add_material(
@@ -32,16 +44,10 @@ def add_material(
     fmt = validation.require_choice(format, "format", MATERIAL_FORMATS)
     ver = validation.require_text(version, "version", max_len=40)
     state = validation.require_choice(status, "status", MATERIAL_STATUSES)
-    reviewed = (
-        validation.parse_date(reviewed_on, "reviewed_on") if reviewed_on is not None else None
-    )
-    due = (
-        validation.parse_date(review_due_on, "review_due_on") if review_due_on is not None else None
-    )
+    reviewed, due = _review_dates(reviewed_on, review_due_on)
     if reviewed and due and due < reviewed:
         raise RuleError("material review_due_on is before reviewed_on")
-    if state == "published" and reviewed is None:
-        raise RuleError("publishing a translated material requires a reviewed_on date")
+    _require_published_review(state, reviewed)
     with store.write() as conn:
         duplicate = helpers.first_row(
             conn,
@@ -75,12 +81,7 @@ def transition_material(
     review_due_on: object = None,
 ) -> entries.Record:
     actor, status = helpers.actor_choice(actor, to_status, "status", MATERIAL_STATUSES)
-    reviewed = (
-        validation.parse_date(reviewed_on, "reviewed_on") if reviewed_on is not None else None
-    )
-    due = (
-        validation.parse_date(review_due_on, "review_due_on") if review_due_on is not None else None
-    )
+    reviewed, due = _review_dates(reviewed_on, review_due_on)
     with store.write() as conn:
         row = helpers.get_row(conn, "language_materials", material_id)
         current = str(row["status"])
@@ -92,8 +93,7 @@ def transition_material(
         effective_due = due.isoformat() if due else row["review_due_on"]
         if effective_reviewed and effective_due and effective_due < effective_reviewed:
             raise RuleError("material review_due_on is before reviewed_on")
-        if status == "published" and not effective_reviewed:
-            raise RuleError("publishing a translated material requires a reviewed_on date")
+        _require_published_review(status, effective_reviewed)
         conn.execute(
             "UPDATE language_materials SET status = ?, reviewed_on = ?, review_due_on = ?,"
             " updated_at = ? WHERE id = ?",
@@ -104,29 +104,20 @@ def transition_material(
         )
 
 
-def list_materials(
-    store: Store, *, language: object = None, status: object = None, as_of: object = None
-) -> list[entries.Record]:
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
-    sql = "SELECT * FROM language_materials WHERE 1 = 1"
-    params: list[Any] = []
-    if language is not None:
-        sql += " AND language = ?"
-        params.append(validation.require_language(language))
-    if status is not None:
-        sql += " AND status = ?"
-        params.append(validation.require_choice(status, "status", MATERIAL_STATUSES))
-    rows = store.conn.execute(sql + " ORDER BY language, title, id", params).fetchall()
-    result = []
-    for row in rows:
-        entry = helpers.row_dict(row)
-        entry["review_overdue"] = bool(
-            entry["status"] == "published"
-            and entry["review_due_on"]
-            and entry["review_due_on"] < day.isoformat()
-        )
-        result.append(entry)
-    return result
+def _derive_material(entry: entries.Record, day: date) -> None:
+    entry["review_overdue"] = bool(
+        entry["status"] == "published"
+        and entry["review_due_on"]
+        and entry["review_due_on"] < day.isoformat()
+    )
+
+
+list_materials = listing.row_lister(
+    "language_materials|language, title, id|language:object status:object as_of:object",
+    "*",
+    ("day;language:language;choice:status", MATERIAL_STATUSES),
+    derive=_derive_material,
+)
 
 
 def log_request(
@@ -192,27 +183,32 @@ def transition_request(
         )
 
 
-def list_requests(
-    store: Store, *, language: object = None, status: object = None, as_of: object = None
-) -> list[entries.Record]:
-    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
-    sql = "SELECT * FROM language_requests WHERE 1 = 1"
-    params: list[Any] = []
-    if language is not None:
-        sql += " AND language = ?"
-        params.append(validation.require_language(language))
-    if status is not None:
-        sql += " AND status = ?"
-        params.append(validation.require_choice(status, "status", REQUEST_STATUSES))
-    rows = store.conn.execute(sql + " ORDER BY requested_on, id", params).fetchall()
-    result = []
-    for row in rows:
-        entry = helpers.row_dict(row)
-        requested = date.fromisoformat(str(entry["requested_on"]))
-        end = date.fromisoformat(str(entry["fulfilled_on"])) if entry["fulfilled_on"] else day
-        entry["wait_days"] = max(0, (end - requested).days)
-        result.append(entry)
-    return result
+def _derive_request(entry: entries.Record, day: date) -> None:
+    requested = date.fromisoformat(str(entry["requested_on"]))
+    end = date.fromisoformat(str(entry["fulfilled_on"])) if entry["fulfilled_on"] else day
+    entry["wait_days"] = max(0, (end - requested).days)
+
+
+list_requests = listing.row_lister(
+    "language_requests|requested_on, id|language:object status:object as_of:object",
+    "*",
+    ("day;language:language;choice:status", REQUEST_STATUSES),
+    derive=_derive_request,
+)
+
+
+def _spoken_languages(store: Store, table: str) -> set[str]:
+    """Languages active staff or interpreters declare, as a set.
+
+    ``table`` is one of the two declared rosters; anything else is
+    refused rather than interpolated into the query.
+    """
+    if table not in ("staff", "interpreters"):
+        raise RuleError(f"unknown language roster: {table!r}")
+    languages: set[str] = set()
+    for row in store.conn.execute(f"SELECT languages FROM {table} WHERE active = 1").fetchall():
+        languages.update(part.strip() for part in str(row["languages"]).split(",") if part.strip())
+    return languages
 
 
 def language_report(store: Store, *, as_of: object = None) -> entries.Record:
@@ -222,14 +218,8 @@ def language_report(store: Store, *, as_of: object = None) -> entries.Record:
         "SELECT language, COUNT(*) AS n FROM persons GROUP BY language ORDER BY n DESC, language"
     ).fetchall()
     total_persons = entries.total(demand_rows, "n")
-    staff_languages: set[str] = set()
-    for row in conn.execute("SELECT languages FROM staff WHERE active = 1").fetchall():
-        staff_languages.update(p.strip() for p in str(row["languages"]).split(",") if p.strip())
-    interpreter_languages: set[str] = set()
-    for row in conn.execute("SELECT languages FROM interpreters WHERE active = 1").fetchall():
-        interpreter_languages.update(
-            p.strip() for p in str(row["languages"]).split(",") if p.strip()
-        )
+    staff_languages = _spoken_languages(store, "staff")
+    interpreter_languages = _spoken_languages(store, "interpreters")
     active_plan = helpers.first_row(
         conn,
         "SELECT * FROM language_access_plans WHERE status = 'active'"

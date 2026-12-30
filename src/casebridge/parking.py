@@ -152,31 +152,24 @@ def revoke_permit(
         return audit_row(conn, actor, "parking.permit_revoke", "parking_permits", permit_id)
 
 
-def list_permits(
-    store: Store, *, bay_id: int | None = None, status: entries.OptText = None, as_of: object = None
-) -> list[entries.Record]:
-    result = listing.row_list(
-        store,
-        "parking_permits|starts_on, id",
-        "id, bay_id, holder_kind, staff_id, starts_on, ends_on, status, revoked_on",
-        (
-            ("choice", "status", status, PERMIT_STATUSES),
-            ("day", as_of),
-            ("parent", "bay_id", bay_id, "parking_bays"),
-        ),
+def _derive_permit(entry: entries.Record, day: date) -> None:
+    entry["live"] = bool(
+        entry["status"] == "active"
+        and helpers.row_text(entry, "starts_on")
+        <= day.isoformat()
+        <= helpers.row_text(entry, "ends_on")
     )
-    day = validation.as_of_day(as_of)
-    for entry in result:
-        entry["live"] = bool(
-            entry["status"] == "active"
-            and helpers.row_text(entry, "starts_on")
-            <= day.isoformat()
-            <= helpers.row_text(entry, "ends_on")
-        )
-        entry["expired"] = bool(
-            entry["status"] == "active" and helpers.row_text(entry, "ends_on") < day.isoformat()
-        )
-    return result
+    entry["expired"] = bool(
+        entry["status"] == "active" and helpers.row_text(entry, "ends_on") < day.isoformat()
+    )
+
+
+list_permits = listing.row_lister(
+    "parking_permits|starts_on, id|bay_id:int? status:str? as_of:object",
+    "id, bay_id, holder_kind, staff_id, starts_on, ends_on, status, revoked_on",
+    ("choice:status;day;parent:bay_id:parking_bays", PERMIT_STATUSES),
+    derive=_derive_permit,
+)
 
 
 def parking_report(

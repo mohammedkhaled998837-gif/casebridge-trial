@@ -121,6 +121,7 @@ def record_check(
     actor, outcome, day, fault_detail = helpers.transition_inputs(
         actor, outcome, OUTCOMES, checked_on, fault_detail, "outcome/checked_on/fault_detail"
     )
+    validation.require_not_future(day, "checked_on")
     note = validation.optional_text(note, "note")
     service = validation.optional_date(service_due_on, "service_due_on")
     if outcome == "pass" and fault_detail and not remedied:
@@ -198,6 +199,7 @@ def record_drill(
     actor, outcome, day = helpers.choice_day_inputs(
         actor, outcome, DRILL_OUTCOMES, held_on, "outcome/held_on"
     )
+    validation.require_not_future(day, "held_on")
     evacuation_seconds = validation.require_int(evacuation_seconds, "evacuation_seconds", 0, 86400)
     participants = validation.require_int(participants, "participants", minimum=0, maximum=100000)
     issues = validation.optional_text(issues, "issues")

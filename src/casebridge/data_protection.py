@@ -27,15 +27,15 @@ BREACH_STATUSES = ("reported", "contained", "investigating", "notified", "closed
 ACTION_STATUSES = validation.OPEN_DONE_DROPPED
 
 
-def request_detail(conn: Conn, request_id: int, *, as_of: date | None = None) -> Record:
-    record = helpers.row_dict(helpers.get_row(conn, "data_requests", request_id))
-    day = as_of or date.today()
+def _request_flags(conn: Conn, record: Record, day: date, request_id: int) -> None:
     due = date.fromisoformat(str(record["due_on"]))
     record["open"] = record["status"] in OPEN_REQUEST_STATUSES
     record["overdue"] = bool(record["open"] and due < day)
     record["due_soon"] = bool(record["open"] and day <= due <= day + timedelta(days=7))
     record["days_remaining"] = (due - day).days if record["open"] else None
-    return record
+
+
+request_detail = listing.detail_maker("data_requests", _request_flags, id_name="request_id")
 
 
 def add_request(
@@ -88,23 +88,18 @@ def add_request(
         return request_detail(conn, request_id, as_of=received)
 
 
-def assign_request(store: Store, actor: str, request_id: int, *, assigned_staff_id: int) -> Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        record = helpers.get_row(conn, "data_requests", request_id)
-        if record["status"] not in OPEN_REQUEST_STATUSES:
-            raise StateError(f"data request {request_id} is {record['status']}")
-        helpers.active_staff(conn, assigned_staff_id)
-        helpers.update_audited(
-            conn,
-            actor,
-            "data_requests",
-            request_id,
-            "data.request.assign",
-            assigned_staff_id=assigned_staff_id,
-            audit_detail=f"staff={assigned_staff_id}",
-        )
-        return request_detail(conn, request_id)
+def _assign_request_body(
+    conn: Conn, record: Record, request_id: int, assigned_staff_id: int
+) -> tuple[Record, str]:
+    if record["status"] not in OPEN_REQUEST_STATUSES:
+        raise StateError(f"data request {request_id} is {record['status']}")
+    helpers.active_staff(conn, assigned_staff_id)
+    return {"assigned_staff_id": assigned_staff_id}, f"staff={assigned_staff_id}"
+
+
+assign_request = listing.assign_maker(
+    "data_requests", "data.request.assign", request_detail, _assign_request_body
+)
 
 
 def verify_identity(

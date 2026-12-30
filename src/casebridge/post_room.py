@@ -230,20 +230,17 @@ def record_outcome(
         return dispatch_detail(conn, dispatch_id, as_of=day)
 
 
-def cancel_dispatch(store: Store, actor: str, dispatch_id: int, *, reason: str) -> entries.Record:
-    actor = helpers.require_actor(actor)
-    reason = validation.require_text(reason, "reason", max_len=500)
-    with store.write() as conn:
-        dispatch = helpers.get_row(conn, "mail_dispatches", dispatch_id)
-        if dispatch["status"] != "prepared":
-            raise StateError(f"mail dispatch {dispatch_id} is {dispatch['status']}")
-        conn.execute(
-            "UPDATE mail_dispatches SET status = 'cancelled', return_reason = ?,"
-            " updated_at = ? WHERE id = ?",
-            (reason, helpers.now_iso(), dispatch_id),
-        )
-        helpers.audit(conn, actor, "post.dispatch_cancel", "mail_dispatches", dispatch_id, "")
-        return dispatch_detail(conn, dispatch_id)
+def _cancel_dispatch_body(
+    conn: entries.Conn, dispatch: entries.Record, dispatch_id: int, reason: str
+) -> tuple[entries.Record, str]:
+    if dispatch["status"] != "prepared":
+        raise StateError(f"mail dispatch {dispatch_id} is {dispatch['status']}")
+    return {"status": "cancelled", "return_reason": reason}, ""
+
+
+cancel_dispatch = listing.cancel_maker(
+    "mail_dispatches", "post.dispatch_cancel", dispatch_detail, _cancel_dispatch_body
+)
 
 
 list_dispatches = listing.detail_lister(

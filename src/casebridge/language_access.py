@@ -17,6 +17,13 @@ CHANNELS = ("interpreter", "bilingual_staff", "phone", "video", "translated_mate
 PROVISION_STATUSES = ("planned", "in_place", "gap", "retired")
 
 
+def _require_provider(status: str, channel: object, provider: str) -> None:
+    """An in-place provision names its provider, unless it is the
+    translated-materials channel, whose provider is the material."""
+    if status == "in_place" and channel != "translated_materials" and not provider:
+        raise RuleError("an in-place language provision must name its provider")
+
+
 def create_plan(
     store: Store,
     actor: str,
@@ -58,9 +65,8 @@ def transition_plan(
     with store.write() as conn:
         row = helpers.get_row(conn, "language_access_plans", plan_id)
         current = str(row["status"])
-        allowed = {"draft": {"active", "closed"}, "active": {"closed"}, "closed": set()}
-        if status not in allowed[current]:
-            raise StateError(f"language access plan cannot move {current} -> {status}")
+        allowed = helpers.transitions("draft>active,closed;active>closed;closed>")
+        helpers.check_transition(current, allowed, status, "language access plan")
         if status == "active":
             provisions = helpers.row_count(
                 conn, "language_provisions WHERE plan_id = ? AND status != 'retired'", (plan_id,)
@@ -116,10 +122,9 @@ def add_provision(
         capacity_sessions, "capacity_sessions", minimum=0, maximum=100000
     )
     state = validation.require_choice(status, "status", PROVISION_STATUSES)
-    review = validation.parse_date(review_on, "review_on") if review_on is not None else None
+    review = validation.optional_date(review_on, "review_on")
     cost = validation.require_int(cost_cents, "cost_cents", minimum=0, maximum=10**12)
-    if state == "in_place" and chan != "translated_materials" and not prov:
-        raise RuleError("an in-place language provision must name its provider")
+    _require_provider(state, chan, prov)
     with store.write() as conn:
         plan = helpers.get_row(conn, "language_access_plans", plan_id)
         if plan["status"] == "closed":
@@ -157,19 +162,14 @@ def transition_provision(
 ) -> entries.Record:
     actor, status = helpers.actor_choice(actor, to_status, "status", PROVISION_STATUSES)
     prov = validation.optional_text(provider, "provider", max_len=300)
-    review = validation.parse_date(review_on, "review_on") if review_on is not None else None
+    review = validation.optional_date(review_on, "review_on")
     with store.write() as conn:
         row = helpers.get_row(conn, "language_provisions", provision_id)
         current = str(row["status"])
         if current == "retired" and status != "retired":
             raise StateError("a retired language provision cannot be revived")
         effective_provider = prov or str(row["provider"])
-        if (
-            status == "in_place"
-            and row["channel"] != "translated_materials"
-            and not effective_provider
-        ):
-            raise RuleError("an in-place language provision must name its provider")
+        _require_provider(status, row["channel"], effective_provider)
         helpers.update_fields(
             conn,
             "language_provisions",

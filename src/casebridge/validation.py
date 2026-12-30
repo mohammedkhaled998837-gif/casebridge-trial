@@ -79,10 +79,36 @@ ISO_639_1 = frozenset(
 )
 
 
+def _refuse_invisible_characters(text: str, field: str) -> None:
+    """Refuse control and bidi-override characters in entered text.
+
+    A NUL in a name (a damaged or binary copy saved as CSV) was stored
+    and exported back out, where other programs truncate the name; an
+    ESC is a terminal escape when staff list records; a bidi override
+    (U+202E) makes the screen show a different name than the one
+    stored, defeating the human conflict check. Tab and newline stay
+    legal (multi-line summaries), as do ZWNJ/ZWJ in ordinary names.
+    The character itself is never echoed back into the message.
+    """
+    for char in text:
+        code = ord(char)
+        if (
+            (code < 0x20 and char not in "\t\n\r")
+            or 0x7F <= code <= 0x9F
+            or 0x202A <= code <= 0x202E
+            or 0x2066 <= code <= 0x2069
+        ):
+            raise ValidationError(
+                f"{field} contains an invisible control character "
+                f"(U+{code:04X}); retype the value without it"
+            )
+
+
 def require_text(value: object, field: str, *, max_len: int = 300) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValidationError(f"{field} must be a non-blank string")
     text = value.strip()
+    _refuse_invisible_characters(text, field)
     if len(text) > max_len:
         raise ValidationError(f"{field} must be at most {max_len} characters")
     return text
@@ -94,6 +120,7 @@ def optional_text(value: object, field: str, *, max_len: int = 1000) -> str:
     if not isinstance(value, str):
         raise ValidationError(f"{field} must be a string")
     text = value.strip()
+    _refuse_invisible_characters(text, field)
     if len(text) > max_len:
         raise ValidationError(f"{field} must be at most {max_len} characters")
     return text
@@ -133,10 +160,25 @@ def require_int(value: object, field: str, minimum: int, maximum: int) -> int:
     return value
 
 
+# The documented shapes only. date/datetime.fromisoformat also accept
+# ISO week dates (2026-W01-1, which is 2025-12-29) and the basic form
+# (20260105); either one silently moves a deadline or appointment to a
+# different day than the one written, so the shape is pinned first.
+_DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATETIME_SHAPE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?$"
+)
+
+
+def datetime_text_shape_ok(text: str) -> bool:
+    """True for the documented YYYY-MM-DDTHH:MM shape (offset optional)."""
+    return bool(_DATETIME_SHAPE.match(text))
+
+
 def parse_date(value: object, field: str) -> date:
     if isinstance(value, date) and not isinstance(value, datetime):
         return value
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not _DATE_SHAPE.match(value.strip()):
         raise ValidationError(f"{field} must be an ISO date (YYYY-MM-DD, e.g. 2026-01-05)")
     try:
         return date.fromisoformat(value.strip())
@@ -144,6 +186,18 @@ def parse_date(value: object, field: str) -> date:
         raise ValidationError(
             f"{field} must be an ISO date (YYYY-MM-DD, e.g. 2026-01-05)"
         ) from None
+
+
+def require_not_future(day: date, field: str) -> date:
+    """A movement that already happened cannot be dated tomorrow.
+
+    Shared by every money entry that records a past event (a receipt,
+    a refund, a petty spend); planned dates (deadlines, bookings)
+    never pass through here.
+    """
+    if day > date.today():
+        raise ValidationError(f"{field} cannot be in the future: {day.isoformat()}")
+    return day
 
 
 def optional_date(value: object, field: str) -> date | None:
@@ -174,9 +228,10 @@ def as_of_day(value: object, field: str = "as_of") -> date:
 def parse_datetime(value: object, field: str) -> datetime:
     if isinstance(value, datetime):
         parsed = value
-    elif isinstance(value, str):
+    elif isinstance(value, str) and datetime_text_shape_ok(value.strip()):
+        text = value.strip()
         try:
-            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
         except ValueError:
             raise ValidationError(
                 f"{field} must be an ISO datetime with timezone offset "
@@ -224,14 +279,34 @@ def normalize_name(value: str) -> str:
 
     Case, accents, punctuation and repeated whitespace must not hide a
     match, and Arabic names stay distinct: "منى علي" never folds to "".
+    Invisible format characters (zero-width space, direction marks,
+    word joiner) copied from a web page or PDF are dropped, not
+    turned into a space, so they cannot split a name in two for
+    matching while the stored name keeps them exactly as written.
     """
     decomposed = unicodedata.normalize("NFKD", value)
-    ascii_only = "".join(c for c in decomposed if not unicodedata.combining(c))
+    ascii_only = "".join(
+        c for c in decomposed if not unicodedata.combining(c) and unicodedata.category(c) != "Cf"
+    )
     lowered = ascii_only.lower()
     # Apostrophes join ("O'Neil" -> "oneil"); other punctuation separates.
     lowered = lowered.replace("'", "").replace("’", "")
     cleaned = "".join(c if c.isalnum() else " " for c in lowered)
     return " ".join(cleaned.split())
+
+
+def identity_key(value: str) -> str:
+    """Fold an entered identifier for duplicate matching.
+
+    SQLite ``lower()`` folds ASCII only, so the same bank reference
+    written ``Ä-75`` and ``ä-75`` would count as two payments.
+    Compatibility-normalise, drop invisible format characters copied
+    from a statement, and case-fold in Python instead. Accents and
+    punctuation stay significant: ``Ä-75`` is not ``A-75``.
+    """
+    normalised = unicodedata.normalize("NFKC", value)
+    visible = "".join(c for c in normalised if unicodedata.category(c) != "Cf")
+    return visible.strip().casefold()
 
 
 def reject_unknown_fields(record: Record, allowed: set[str], context: str) -> None:

@@ -163,7 +163,9 @@ def add_claim(
 
 def submit_claim(store: Store, actor: str, claim_id: int, *, on: object = None) -> entries.Record:
     actor = helpers.require_actor(actor)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         claim = helpers.get_row(conn, "travel_claims", claim_id)
         if claim["status"] != "draft":
@@ -189,7 +191,9 @@ def decide_claim(
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
     decision = validation.require_choice(decision, "decision", ("approved", "rejected"))
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     note = validation.optional_text(note, "note")
     if decision == "rejected" and not note:
         raise ValidationError("rejecting a travel claim requires a note")
@@ -217,7 +221,9 @@ def decide_claim(
 
 def pay_claim(store: Store, actor: str, claim_id: int, *, on: object = None) -> entries.Record:
     actor = helpers.require_actor(actor)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         claim = helpers.get_row(conn, "travel_claims", claim_id)
         if claim["status"] != "approved":

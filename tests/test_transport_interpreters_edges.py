@@ -110,7 +110,7 @@ def test_csv_exports_exclude_private_fields(clinic, tmp_path):
 def test_health_counts_transport_interpreters(clinic):
     _seed(clinic)
     health = observability.health(clinic["store"])
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     assert health["transport_outstanding_vouchers"] == 1
     assert health["transport_outstanding_value_cents"] == 250
     assert health["waste_full_bins"] == 1

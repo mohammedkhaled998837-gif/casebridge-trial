@@ -202,6 +202,50 @@ def _validate_bundle(bundle: object) -> Record:
     return bundle
 
 
+_SIGNED_CENTS = {"variance_cents"}
+
+
+def _check_value_types(conn: object, tables: Record) -> None:
+    """Refuse wrongly typed imported values by table, row and field.
+
+    SQLite affinity would otherwise convert silently: amount_cents
+    "75.00" stores 75, 7500.5 stores fractional cents, true stores 1.
+    Types come from the live schema, so the check cannot drift.
+    """
+    for table in TABLE_ORDER:
+        rows = tables.get(table, [])
+        if not rows:
+            continue
+        info = conn.execute(f"PRAGMA table_info({table})").fetchall()  # type: ignore[attr-defined]
+        declared = {row[1]: (str(row[2]).upper(), bool(row[3])) for row in info}
+        for index, row in enumerate(rows):
+            for column in TABLE_COLUMNS[table]:
+                if column not in row:
+                    continue
+                value = row[column]
+                kind, not_null = declared.get(column, ("", False))
+                where = f"tables.{table}[{index}].{column}"
+                if value is None:
+                    if not_null:
+                        raise ValidationError(f"{where} must not be empty")
+                    continue
+                if kind == "INTEGER" and (isinstance(value, bool) or not isinstance(value, int)):
+                    raise ValidationError(f"{where} must be a whole number, got {value!r}")
+                if kind == "TEXT" and not isinstance(value, str):
+                    raise ValidationError(f"{where} must be text, got {value!r}")
+                if kind == "REAL" and (
+                    isinstance(value, bool) or not isinstance(value, (int, float))
+                ):
+                    raise ValidationError(f"{where} must be a number, got {value!r}")
+                if (
+                    column.endswith("_cents")
+                    and column not in _SIGNED_CENTS
+                    and isinstance(value, int)
+                    and value < 0
+                ):
+                    raise ValidationError(f"{where} must not be negative, got {value}")
+
+
 def import_bundle(store: Store, actor: str, bundle: object) -> Record:
     actor = helpers.require_actor(actor)
     validated = _validate_bundle(bundle)
@@ -217,6 +261,7 @@ def import_bundle(store: Store, actor: str, bundle: object) -> Record:
                 raise RuleError(
                     f"import requires an empty database; {table} already has {existing} row(s)"
                 )
+        _check_value_types(conn, tables)
         counts: Counts = {}
         for table in TABLE_ORDER:
             columns = TABLE_COLUMNS[table]

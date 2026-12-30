@@ -418,7 +418,7 @@ def test_gas_vents_attention_csv_and_health(clinic):
     assert health["gas_detectors_out_of_service"] == 1
     assert health["sewage_pumps_out_of_service"] == 0
     assert health["smoke_vent_test_overdue"] >= 1
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     metrics = observability.metrics_text(store)
     assert "casebridge_gas_detectors_out_of_service 1" in metrics
     assert "casebridge_sewage_pump_check_overdue" in metrics

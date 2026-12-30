@@ -179,27 +179,21 @@ def report_incident(
         return incident_detail(conn, incident_id, as_of=reported)
 
 
-def assign_investigator(
-    store: Store, actor: str, incident_id: int, *, investigator_staff_id: int
-) -> Record:
-    actor = helpers.require_actor(actor)
-    with store.write() as conn:
-        incident = helpers.get_row(conn, "safety_incidents", incident_id)
-        if incident["status"] == "closed":
-            raise StateError(f"safety incident {incident_id} is closed")
-        if investigator_staff_id == int(incident["reported_by_staff_id"]):
-            raise RuleError("the reporter cannot investigate their own incident")
-        helpers.active_staff(conn, investigator_staff_id)
-        status = "investigating" if incident["status"] == "reported" else incident["status"]
-        helpers.update_fields(
-            conn,
-            "safety_incidents",
-            incident_id,
-            "investigator_staff_id status",
-            (investigator_staff_id, status),
-        )
-        helpers.audit(conn, actor, "safety.assign", "safety_incidents", incident_id)
-        return incident_detail(conn, incident_id)
+def _assign_investigator_body(
+    conn: Conn, incident: Record, incident_id: int, investigator_staff_id: int
+) -> tuple[Record, str]:
+    if incident["status"] == "closed":
+        raise StateError(f"safety incident {incident_id} is closed")
+    if investigator_staff_id == int(incident["reported_by_staff_id"]):
+        raise RuleError("the reporter cannot investigate their own incident")
+    helpers.active_staff(conn, investigator_staff_id)
+    status = "investigating" if incident["status"] == "reported" else incident["status"]
+    return {"investigator_staff_id": investigator_staff_id, "status": status}, ""
+
+
+assign_investigator = listing.assign_maker(
+    "safety_incidents", "safety.assign", incident_detail, _assign_investigator_body
+)
 
 
 def record_external_report(

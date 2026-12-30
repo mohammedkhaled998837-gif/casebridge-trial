@@ -9,26 +9,17 @@ check returns it; a failed safety leg keeps it in use but is
 reported, because maintenance then has no prop. Location and
 defects detail never appear in reports."""
 
-from .entries import OptRecord, Record
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_fume_cupboards_autoclaves import SPECS
-
-
-def _derived(item: Record, latest: OptRecord) -> None:
-    active = item["status"] != "decommissioned"
-    item["drift_high"] = bool(
-        latest and active and int(latest["drift_mm"]) > int(item["max_drift_mm"])
-    )
-    item["lip_failed"] = bool(latest and active and not int(latest["lip_ok"]))
-    item["hydraulic_failed"] = bool(latest and active and not int(latest["hydraulic_ok"]))
-    item["safety_leg_faulty"] = bool(latest and active and not int(latest["safety_leg_ok"]))
-
 
 install(
     globals(),
     SPECS[3],
     LifecycleHooks(
-        derived=_derived,
+        derived_flags=(
+            "drift_high:drift_mm>max_drift_mm lip_failed:!lip_ok "
+            "hydraulic_failed:!hydraulic_ok safety_leg_faulty:!safety_leg_ok"
+        ),
         record_rules=(
             "drift_mm<=max_drift_mm | a pass requires platform drift at or below the stated "
             "ceiling\n"

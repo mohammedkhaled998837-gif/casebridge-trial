@@ -13,7 +13,7 @@ and defect descriptions never export as a CSV register.
 
 from datetime import date
 
-from . import entries, helpers, validation
+from . import entries, helpers, listing, validation
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
@@ -258,18 +258,17 @@ def complete_booking(
         return booking_detail(conn, booking_id)
 
 
-def cancel_booking(store: Store, actor: str, booking_id: int, *, reason: str) -> entries.Record:
-    actor = helpers.require_actor(actor)
-    reason = validation.require_text(reason, "reason", max_len=500)
-    with store.write() as conn:
-        booking = helpers.get_row(conn, "vehicle_bookings", booking_id)
-        if booking["status"] != "booked":
-            raise StateError(f"vehicle booking {booking_id} is {booking['status']}")
-        helpers.update_fields(
-            conn, "vehicle_bookings", booking_id, "status cancel_reason", ("cancelled", reason)
-        )
-        helpers.audit(conn, actor, "vehicle.booking_cancel", "vehicle_bookings", booking_id, "")
-        return booking_detail(conn, booking_id)
+def _cancel_booking_body(
+    conn: entries.Conn, booking: entries.Record, booking_id: int, reason: str
+) -> tuple[entries.Record, str]:
+    if booking["status"] != "booked":
+        raise StateError(f"vehicle booking {booking_id} is {booking['status']}")
+    return {"status": "cancelled", "cancel_reason": reason}, ""
+
+
+cancel_booking = listing.cancel_maker(
+    "vehicle_bookings", "vehicle.booking_cancel", booking_detail, _cancel_booking_body
+)
 
 
 def report_defect(

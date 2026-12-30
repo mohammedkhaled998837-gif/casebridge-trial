@@ -9,35 +9,21 @@ it ready but is reported. Location and defects detail never appear
 in reports.
 """
 
-from .entries import OptRecord, Record
 from .equipment_engine import OUTCOMES as OUTCOMES, LifecycleHooks, install
 from .equipment_specs_ups_intruder_alarms import SPECS
 
 STATUSES = SPECS[0].statuses
 
 
-def _derived_latest(item: Record, latest: OptRecord) -> None:
-    item["latest_outcome"] = latest["outcome"] if latest else None
-    item["latest_battery_health_pct"] = int(latest["battery_health_pct"]) if latest else None
-    item["latest_runtime_min"] = int(latest["runtime_min"]) if latest else None
-    item["latest_load_pct"] = int(latest["load_pct"]) if latest else None
-    item["battery_weak"] = bool(
-        latest
-        and item["status"] != "decommissioned"
-        and int(latest["battery_health_pct"]) < int(item["battery_health_floor_pct"])
-    )
-    item["runtime_short"] = bool(
-        latest
-        and item["status"] != "decommissioned"
-        and int(latest["runtime_min"]) < int(item["runtime_target_min"])
-    )
-
-
 install(
     globals(),
     SPECS[0],
     LifecycleHooks(
-        derived_latest=_derived_latest,
+        latest_fields="outcome int:battery_health_pct int:runtime_min int:load_pct",
+        derived_flags=(
+            "battery_weak:battery_health_pct<battery_health_floor_pct "
+            "runtime_short:runtime_min<runtime_target_min"
+        ),
         record_rules=(
             "battery_health_pct>=battery_health_floor_pct | a pass requires battery health at "
             "or above the stated floor\n"

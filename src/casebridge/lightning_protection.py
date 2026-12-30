@@ -9,23 +9,10 @@ passing inspection returns it; a failed surge device keeps it in
 use but is reported as unprotected. Location and defects detail
 never appear in reports."""
 
-from .entries import Counts, OptRecord, Record
+from .entries import Counts
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_lightning_compressors import SPECS
 from .errors import ValidationError
-
-
-def _derived(item: Record, latest: OptRecord) -> None:
-    active = item["status"] != "decommissioned"
-    item["earth_high"] = bool(
-        latest
-        and active
-        and int(latest["earth_resistance_ohms_x10"]) > int(item["earth_ceiling_ohms_x10"])
-    )
-    item["conductors_untested"] = bool(
-        latest and active and int(latest["conductors_tested"]) < int(item["down_conductors"])
-    )
-    item["surge_unprotected"] = bool(latest and active and not int(latest["surge_ok"]))
 
 
 def _metric_checks(values: Counts) -> None:
@@ -37,7 +24,11 @@ install(
     globals(),
     SPECS[0],
     LifecycleHooks(
-        derived=_derived,
+        derived_flags=(
+            "earth_high:earth_resistance_ohms_x10>earth_ceiling_ohms_x10 "
+            "conductors_untested:conductors_tested<down_conductors "
+            "surge_unprotected:!surge_ok"
+        ),
         metric_checks=_metric_checks,
         metric_checks_after=2,
         record_rules=(

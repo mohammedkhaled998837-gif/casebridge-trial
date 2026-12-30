@@ -310,7 +310,7 @@ def test_generators_cctv_attention_health_and_csv_privacy(clinic):
     assert health["generators_not_ready"] == 1
     assert health["cctv_retention_short"] == 1
     assert health["generator_tests"] == 1
-    assert health["schema_version"] == 44
+    assert health["schema_version"] == 46
     metrics = observability.metrics_text(store)
     assert "casebridge_generators_not_ready 1" in metrics
     assert "casebridge_cctv_retention_short 1" in metrics

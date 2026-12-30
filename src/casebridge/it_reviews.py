@@ -12,9 +12,7 @@ from .store import Store
 REVIEW_STATUSES = validation.COMPLETION_STATUSES
 
 
-def review_detail(conn: Conn, review_id: int, *, as_of: date | None = None) -> Record:
-    review = helpers.row_dict(helpers.get_row(conn, "access_reviews", review_id))
-    day = as_of or date.today()
+def _review_flags(conn: Conn, review: Record, day: date, review_id: int) -> None:
     items = helpers.query_dicts(
         conn,
         "SELECT i.*, g.staff_id AS staff_id, g.access_level AS access_level,"
@@ -32,7 +30,9 @@ def review_detail(conn: Conn, review_id: int, *, as_of: date | None = None) -> R
         review["status"] == "open" and date.fromisoformat(helpers.row_text(review, "due_on")) < day
     )
     helpers.add_names(conn, review, "system_name=it_systems:system_id")
-    return review
+
+
+review_detail = listing.detail_maker("access_reviews", _review_flags, id_name="review_id")
 
 
 def create_review(

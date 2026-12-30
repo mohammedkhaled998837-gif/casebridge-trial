@@ -3,7 +3,7 @@
 from typing import Any
 
 from . import premises, safety
-from .screen_common import _int_field
+from .screen_common import _form_dispatch
 
 
 def page_premises(screen: Any, ctx: dict[str, Any]) -> str:
@@ -41,36 +41,30 @@ def page_premises(screen: Any, ctx: dict[str, Any]) -> str:
 def handle_premises(
     screen: Any, path: str, form: dict[str, str], file_bytes: bytes | None, actor: str
 ) -> str | None:
-    if path == "/premises":
-        result = premises.add_premises(screen.store, actor, name=form["name"])
-        return f"premises id={result['id']}"
-    if path == "/premises-check":
-        result = premises.schedule_check(
-            screen.store,
-            actor,
-            premises_id=_int_field(form, "premises_id"),
-            kind=form["kind"],
-            due_on=form["due_on"],
-        )
-        return f"premises check id={result['id']}"
-    if path == "/maintenance-job":
-        result = premises.report_job(
-            screen.store,
-            actor,
-            premises_id=_int_field(form, "premises_id"),
-            title=form["title"],
-            priority=form["priority"],
-        )
-        return f"maintenance job id={result['id']}"
-    if path == "/safety-incident":
-        result = safety.report_incident(
-            screen.store,
-            actor,
-            reference=form["reference"],
-            description=form["description"],
-            occurred_on=form["occurred_on"],
-            reported_by_staff_id=_int_field(form, "reported_by_staff_id"),
-            severity=form["severity"],
-        )
-        return f"safety incident id={result['id']}"
-    return None
+    return _form_dispatch(
+        screen,
+        path,
+        form,
+        actor,
+        (
+            ("/premises", premises.add_premises, "premises id={id}", ("name",)),
+            (
+                "/premises-check",
+                premises.schedule_check,
+                "premises check id={id}",
+                ("premises_id", "kind", "due_on"),
+            ),
+            (
+                "/maintenance-job",
+                premises.report_job,
+                "maintenance job id={id}",
+                ("premises_id", "title", "priority"),
+            ),
+            (
+                "/safety-incident",
+                safety.report_incident,
+                "safety incident id={id}",
+                ("reference", "description", "occurred_on", "reported_by_staff_id", "severity"),
+            ),
+        ),
+    )

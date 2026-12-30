@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from . import helpers, listing, validation
 from .entries import Conn, Record
 from .errors import RuleError, StateError, ValidationError
-from .grant_budgets import _spent_cents
+from .grant_budgets import _spent_cents, budget_category
 from .store import Store
 
 GRANT_TRANSITIONS: dict[str, tuple[str, ...]] = {
@@ -73,8 +73,9 @@ def _grant_flags(conn: Conn, grant: Record, day: date, grant_id: int) -> None:
     )
     grant["expense_count"] = helpers.row_count(
         conn,
-        "grant_expenses WHERE grant_id = ? AND voided = 0 AND spent_on <= ?",
-        (grant_id, day.isoformat()),
+        "grant_expenses WHERE grant_id = ? AND spent_on <= ?"
+        " AND (voided = 0 OR (voided_on IS NOT NULL AND voided_on > ?))",
+        (grant_id, day.isoformat(), day.isoformat()),
     )
     # Burn rate over the elapsed grant period and projected exhaustion.
     grant["days_remaining"] = None
@@ -148,6 +149,8 @@ def add_grant(
         )
     reference, note = helpers.optional_pair(reference, "reference", note, "note", first_max=200)
     applied = validation.optional_date(applied_on, "applied_on")
+    if applied is not None:
+        validation.require_not_future(applied, "applied_on")
     starts = validation.optional_date(starts_on, "starts_on")
     ends = validation.optional_date(ends_on, "ends_on")
     reporting = validation.optional_date(reporting_due_on, "reporting_due_on")
@@ -227,8 +230,32 @@ def update_grant(
             if new_currency not in ISO_4217:
                 raise ValidationError("currency must be an ISO 4217 code like EGP or GBP")
         spent = _spent_cents(conn, grant_id)
-        if new_amount < spent:
-            raise RuleError(f"amount {new_amount} is below already spent {spent}")
+        allocated = helpers.sum_rows(
+            conn, "allocated_cents", "grant_budgets WHERE grant_id = ?", (grant_id,)
+        )
+        scheduled = helpers.sum_rows(
+            conn, "amount_cents", "grant_payments WHERE grant_id = ?", (grant_id,)
+        )
+        recorded = helpers.sum_rows(
+            conn, "amount_cents", "grant_expenses WHERE grant_id = ?", (grant_id,)
+        )
+        # Money already recorded under this grant is in its saved
+        # currency's minor units. Changing the currency now would
+        # reinterpret every budget line, expense and instalment at
+        # another currency's exponent, so only a grant with no money
+        # recorded yet may correct a currency typo.
+        if new_currency != grant["currency"] and (allocated or scheduled or recorded):
+            raise RuleError(
+                f"grant currency is {grant['currency']} and money is already"
+                f" recorded in it; changing it to {new_currency} would"
+                " reinterpret every recorded amount"
+            )
+        floor = max(spent, allocated, scheduled)
+        if new_amount < floor:
+            raise RuleError(
+                f"amount {new_amount} is below money already committed {floor}"
+                f" (spent {spent}, allocated {allocated}, scheduled {scheduled})"
+            )
         helpers.update_fields(
             conn,
             "grants",
@@ -327,11 +354,7 @@ def add_expense(
     approved_by: int | None = None,
 ) -> Record:
     actor = helpers.require_actor(actor)
-    category = validation.require_text(category, "category", max_len=60)
-    if category != category.lower() or " " in category:
-        raise ValidationError(
-            "category must be a lowercase clinic category name like staffing or legal_fees"
-        )
+    category = budget_category(category)
     amount_cents = validation.require_int(amount_cents, "amount_cents", minimum=1, maximum=10**12)
     spent = validation.parse_date(spent_on, "spent_on")
     description = validation.require_text(description, "description", max_len=500)
@@ -349,7 +372,7 @@ def add_expense(
             approver = helpers.get_row(conn, "staff", approved_by)
             if not approver["active"]:
                 raise RuleError(f"approver {approved_by} is inactive")
-        if spent > date.today():
+        if spent > validation.today():
             raise ValidationError("spent_on is in the future; record the expense when it happens")
         line = conn.execute(
             "SELECT allocated_cents FROM grant_budgets WHERE grant_id = ? AND category = ?",
@@ -387,8 +410,15 @@ def add_expense(
         return helpers.fetch_dict(conn, "grant_expenses", expense_id)
 
 
-def void_expense(store: Store, actor: str, expense_id: int, *, reason: str) -> Record:
+def void_expense(
+    store: Store, actor: str, expense_id: int, *, reason: str, voided_on: object = None
+) -> Record:
     actor, reason = helpers.actor_text(actor, reason, "reason", 1000)
+    voided = (
+        validation.require_not_future(validation.parse_date(voided_on, "voided_on"), "voided_on")
+        if voided_on is not None
+        else date.today()
+    )
     with store.write() as conn:
         expense = helpers.get_row(conn, "grant_expenses", expense_id)
         if expense["voided"]:
@@ -396,9 +426,10 @@ def void_expense(store: Store, actor: str, expense_id: int, *, reason: str) -> R
         grant = helpers.get_row(conn, "grants", int(expense["grant_id"]))
         if grant["status"] == "closed":
             raise StateError("grant is closed; expenses can no longer be voided")
+        helpers.require_order(voided, expense["spent_on"], "voided_on cannot be before spent_on")
         conn.execute(
-            "UPDATE grant_expenses SET voided = 1, void_reason = ? WHERE id = ?",
-            (reason, expense_id),
+            "UPDATE grant_expenses SET voided = 1, void_reason = ?, voided_on = ? WHERE id = ?",
+            (reason, voided.isoformat(), expense_id),
         )
         helpers.audit(conn, actor, "grant.expense_void", "grants", int(expense["grant_id"]), reason)
         return helpers.fetch_dict(conn, "grant_expenses", expense_id)

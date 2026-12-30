@@ -6,7 +6,7 @@ import pytest
 
 from casebridge import intakes, matters, retention
 from casebridge.errors import RuleError, StateError, ValidationError
-from tests.conftest import ACTOR, make_matter, make_person
+from tests.conftest import ACTOR, assert_private_file_mode, make_matter, make_person
 
 
 def _closed_matter(clinic, closed_on="2026-01-31"):
@@ -247,9 +247,6 @@ def test_policy_change_recalculate(clinic):
 
 
 def test_retention_csv_export(clinic, tmp_path):
-    import os
-    import stat
-
     store = clinic["store"]
     _closed_matter(clinic, closed_on="2026-01-15")
     retention.set_policy(store, ACTOR, record_type="matter", retain_months=1, action="destroy")
@@ -259,7 +256,7 @@ def test_retention_csv_export(clinic, tmp_path):
     assert result["rows"] == 1
     text = out.read_text(encoding="utf-8")
     assert "matter" in text and "2026-02-15" in text
-    assert stat.S_IMODE(os.stat(out).st_mode) == 0o600
+    assert_private_file_mode(out)
     item = retention.list_items(store, record_type="matter")[0]
     retention.place_hold(
         store,

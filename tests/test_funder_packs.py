@@ -4,7 +4,7 @@ import pytest
 
 from casebridge import funder_figures, funder_packs, funding
 from casebridge.errors import RuleError, StateError
-from tests.conftest import ACTOR, make_matter
+from tests.conftest import ACTOR, assert_private_file_mode, make_matter
 
 
 def _active_grant(clinic):
@@ -214,6 +214,6 @@ def test_returned_pack_resubmits_and_report(clinic, tmp_path):
     assert "City Foundation" in rendered["markdown"]
     target = tmp_path / "pack.md"
     funder_packs.write_pack(store, pack["id"], target)
-    assert oct(target.stat().st_mode & 0o777) == "0o600"
+    assert_private_file_mode(target)
     report = funder_packs.funder_pack_report(store, as_of="2026-05-01")
     assert report["by_status"]["submitted"] == 1

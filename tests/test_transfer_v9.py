@@ -43,7 +43,7 @@ def test_v9_round_trip(clinic, tmp_path):
     )
     annual_report.create_report(store, ACTOR, year=2026, summary="Year summary.")
     bundle = transfer.export_bundle(store)
-    assert bundle["schema_version"] == 46
+    assert bundle["schema_version"] == 50
     fresh = Store(tmp_path / "fresh.db")
     try:
         counts = transfer.import_bundle(fresh, ACTOR, bundle)["counts"]

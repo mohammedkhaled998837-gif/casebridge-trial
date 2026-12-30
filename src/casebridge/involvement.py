@@ -124,6 +124,7 @@ def transition_panel(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, PANEL_STATUSES, on, "to_status/on"
     )
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         panel = helpers.get_row(conn, "involvement_panels", panel_id)
         if to_status not in PANEL_TRANSITIONS[str(panel["status"])]:
@@ -237,6 +238,7 @@ def transition_member(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, MEMBER_STATUSES, on, "to_status/on"
     )
+    validation.require_not_future(day, "on")
     allowed: dict[str, tuple[str, ...]] = {
         "invited": ("active", "left"),
         "active": ("paused", "left"),
@@ -400,10 +402,11 @@ def transition_meeting(
                     f"meeting is not quorate: {detail['attended_count']} attended,"
                     f" quorum is {detail['quorum']}"
                 )
-            day = (
+            day = validation.require_not_future(
                 validation.parse_date(held_on, "held_on")
                 if held_on is not None
-                else date.fromisoformat(str(meeting["scheduled_on"]))
+                else date.fromisoformat(str(meeting["scheduled_on"])),
+                "held_on",
             )
             helpers.update_fields(
                 conn,

@@ -62,7 +62,9 @@ def complete_training(
     note: str = "",
 ) -> Record:
     actor = helpers.require_actor(actor)
-    completed = validation.parse_date(completed_on, "completed_on")
+    completed = validation.require_not_future(
+        validation.parse_date(completed_on, "completed_on"), "completed_on"
+    )
     note = validation.optional_text(note, "note")
     if valid_months is None:
         raise ValidationError(
@@ -133,7 +135,9 @@ def record_training(
     trainer_id: int | None = None,
 ) -> Record:
     """Schedule and immediately complete a training (external courses)."""
-    completed = validation.parse_date(completed_on, "completed_on")
+    completed = validation.require_not_future(
+        validation.parse_date(completed_on, "completed_on"), "completed_on"
+    )
     scheduled = schedule_training(
         store,
         actor,

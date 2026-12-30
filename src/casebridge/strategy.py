@@ -57,6 +57,7 @@ def transition_plan(
 ) -> Record:
     actor, status = helpers.actor_choice(actor, status, "status", PLAN_STATUSES)
     when = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(when, "on")
     allowed = {
         "draft": ("active", "archived"),
         "active": ("completed", "archived"),
@@ -222,6 +223,7 @@ def record_measurement(
 ) -> Record:
     actor, start = helpers.actor_date(actor, period_start, "period_start")
     end = validation.parse_date(period_end, "period_end")
+    validation.require_not_future(end, "period_end")
     if end < start:
         raise ValidationError("period_end must not be before period_start")
     measured = _number(value, "value")

@@ -161,7 +161,9 @@ def record_measurement(
     note: str = "",
 ) -> entries.Record:
     actor, start = helpers.actor_date(actor, period_start, "period_start")
+    validation.require_not_future(start, "period_start")
     end = validation.parse_date(period_end, "period_end")
+    validation.require_not_future(end, "period_end")
     if end < start:
         raise ValidationError("period_end must not be before period_start")
     measured = _number(value, "value")
@@ -282,6 +284,10 @@ def add_evidence(
         validation.parse_date(period_start, "period_start") if period_start is not None else None
     )
     end = validation.parse_date(period_end, "period_end") if period_end is not None else None
+    if start is not None:
+        validation.require_not_future(start, "period_start")
+    if end is not None:
+        validation.require_not_future(end, "period_end")
     if start and end and end < start:
         raise ValidationError("period_end must not be before period_start")
     with store.write() as conn:

@@ -15,7 +15,7 @@ register and never enter audit details.
 from datetime import date, timedelta
 from typing import Any
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, validation
 from .audit_tail import audited
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -24,6 +24,30 @@ MODES = ("car", "motorcycle", "bicycle", "public_transport", "taxi", "other")
 DISTANCE_MODES = ("car", "motorcycle", "bicycle")
 CLAIM_STATUSES = ("draft", "submitted", "approved", "rejected", "paid", "withdrawn")
 APPROVER_ROLES = validation.LEAD_ROLES
+
+
+def _present_claim_as_of(claim: entries.Record, day: date) -> None:
+    """Show the claim as it stood on ``day``, not as it stands now.
+
+    A step dated after the day had not happened then: an April
+    payment leaves March approved and unpaid, an April decision
+    leaves March submitted and awaiting that decision, and an
+    April submission leaves March a draft. Withdrawal records no
+    day of its own, so a withdrawn claim whose submission is
+    after the day was still a draft then; otherwise its present
+    status is left as recorded rather than inventing a day.
+    """
+    if claim["paid_on"] and str(claim["paid_on"]) > day.isoformat():
+        claim["status"] = "approved"
+        claim["paid_on"] = None
+    if claim["decided_on"] and str(claim["decided_on"]) > day.isoformat():
+        claim["status"] = "submitted"
+        claim["decided_on"] = None
+        claim["approver_staff_id"] = None
+        claim["decision_note"] = ""
+    if claim["submitted_on"] and str(claim["submitted_on"]) > day.isoformat():
+        claim["status"] = "draft"
+        claim["submitted_on"] = None
 
 
 def claim_detail(
@@ -49,6 +73,7 @@ def claim_detail(
         )
     day = as_of or date.today()
     claim = helpers.row_dict(helpers.get_row(conn, "travel_claims", claim_id))
+    _present_claim_as_of(claim, day)
     claim.update(
         staff_name=helpers.row_name(conn, "staff", claim["staff_id"]),
         mileage_cents=int(claim["distance_km"]) * int(claim["rate_cents_per_km"]),
@@ -104,7 +129,7 @@ def add_claim(
     destination = validation.optional_text(destination, "destination", max_len=200)
     mode = validation.require_choice(mode, "mode", MODES)
     travelled = validation.parse_date(travelled_on, "travelled_on")
-    if travelled > date.today():
+    if travelled > validation.today():
         raise ValidationError("travelled_on must not be in the future")
     distance_km = validation.require_int(distance_km, "distance_km", minimum=0, maximum=100_000)
     rate_cents_per_km = validation.require_int(rate_cents_per_km, "rate_cents_per_km", 0, 10_000)
@@ -256,15 +281,33 @@ def withdraw_claim(store: Store, actor: str, claim_id: int, *, reason: str = "")
         )
 
 
-list_claims = listing.detail_lister(
-    "travel_claims|travelled_on DESC, id DESC|staff_id:int? status:str? as_of:object",
-    claim_detail,
-    (
-        ("choice", "status", "status", CLAIM_STATUSES),
-        ("day", "as_of"),
-        ("parent", "staff_id", "staff_id", "staff"),
-    ),
-)
+def list_claims(
+    store: Store, *, staff_id: int | None = None, status: str | None = None, as_of: object = None
+) -> list[entries.Record]:
+    """Claims travelled by the as-of day, in that day's status.
+
+    The status filter matches the status the claim had on the
+    day, so a claim paid in April still lists as submitted in
+    March; a journey after the day is not in the list at all.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", CLAIM_STATUSES)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    clauses = ["travelled_on <= ?"]
+    params: list[Any] = [day.isoformat()]
+    if staff_id is not None:
+        helpers.get_row(store.conn, "staff", staff_id)
+        clauses.append("staff_id = ?")
+        params.append(staff_id)
+    rows = store.conn.execute(
+        f"SELECT id FROM travel_claims WHERE {' AND '.join(clauses)}"
+        " ORDER BY travelled_on DESC, id DESC",
+        params,
+    ).fetchall()
+    claims = [claim_detail(store.conn, int(row["id"]), as_of=day) for row in rows]
+    if status is not None:
+        claims = [claim for claim in claims if claim["status"] == status]
+    return claims
 
 
 def travel_report(
@@ -287,7 +330,9 @@ def travel_report(
             payment_target_days=payment_target_days,
         )
         for row in store.conn.execute(
-            "SELECT id FROM travel_claims ORDER BY travelled_on DESC, id DESC"
+            "SELECT id FROM travel_claims WHERE travelled_on <= ?"
+            " ORDER BY travelled_on DESC, id DESC",
+            (day.isoformat(),),
         ).fetchall()
     ]
     by_status: dict[str, dict[str, int]] = {}

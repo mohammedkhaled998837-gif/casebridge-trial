@@ -35,10 +35,18 @@ def add_credential(
     verified_on: object = None,
 ) -> entries.Record:
     actor, kind = helpers.actor_choice(actor, kind, "kind", CREDENTIAL_KINDS)
-    issued = validation.parse_date(issued_on, "issued_on") if issued_on is not None else None
+    issued = (
+        validation.require_not_future(validation.parse_date(issued_on, "issued_on"), "issued_on")
+        if issued_on is not None
+        else None
+    )
     expires = validation.parse_date(expires_on, "expires_on") if expires_on is not None else None
     verified = (
-        validation.parse_date(verified_on, "verified_on") if verified_on is not None else None
+        validation.require_not_future(
+            validation.parse_date(verified_on, "verified_on"), "verified_on"
+        )
+        if verified_on is not None
+        else None
     )
     if issued and expires and expires < issued:
         raise RuleError("expires_on must not be before issued_on")
@@ -68,6 +76,7 @@ def verify_credential(
     store: Store, actor: str, credential_id: int, *, on: object = None
 ) -> entries.Record:
     actor, when = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(when, "on")
     with store.write() as conn:
         credential = helpers.get_row(conn, "interpreter_credentials", credential_id)
         if not credential["active"]:
@@ -146,7 +155,9 @@ def record_review(
         )
     }
     when = (
-        validation.parse_date(reviewed_on, "reviewed_on")
+        validation.require_not_future(
+            validation.parse_date(reviewed_on, "reviewed_on"), "reviewed_on"
+        )
         if reviewed_on is not None
         else date.today()
     )
@@ -188,7 +199,9 @@ def log_feedback(
     actor, category = helpers.actor_choice(actor, category, "category", FEEDBACK_CATEGORIES)
     severity = validation.require_choice(severity, "severity", SEVERITIES)
     when = (
-        validation.parse_date(received_on, "received_on")
+        validation.require_not_future(
+            validation.parse_date(received_on, "received_on"), "received_on"
+        )
         if received_on is not None
         else date.today()
     )
@@ -210,6 +223,7 @@ def resolve_feedback(
 ) -> entries.Record:
     actor, resolution = helpers.actor_text(actor, resolution, "resolution")
     when = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(when, "on")
     with store.write() as conn:
         feedback = helpers.get_row(conn, "interpreter_feedback", feedback_id)
         if feedback["status"] != "open":

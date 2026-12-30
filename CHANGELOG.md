@@ -2,6 +2,727 @@
 
 ## Unreleased
 
+- A supplier invoice disputed in a later month no longer rewrites
+  the closed month it was approved in: approval, dispute and
+  return-from-dispute days are recorded (schema 50, with the day
+  a purchase order was cancelled), and the procurement report
+  and invoice list as of a past day show each invoice in that
+  day's status. A transition dated before the invoice was
+  received is refused naming the day.
+
+- Correcting a grant now keeps the terms its recorded money was
+  entered under: the currency cannot change once budget lines,
+  expenses or instalments exist in it (that would reinterpret
+  every recorded amount), and the amount cannot drop below what
+  is already spent, allocated or scheduled. A word-only
+  correction changes no money.
+
+- The lint, format and type gates are green again: source and
+  test files are formatted to the project style, the procurement
+  report's paid-by-order totals are typed by order id, and a CSV
+  cell is read as text only when it is text, so an import row
+  keeps exactly the values it had.
+
+- The lost-property list and report as of a past day now keep
+  that day's shelf: an item found after the day is not in its
+  list, and an item returned, disposed of or donated later
+  still reads stored on the earlier day, so a later resolution
+  no longer rewrites the earlier month.
+- The risk register report as of a past day now keeps that day's
+  register: a risk closed later still stands open in the earlier
+  report with its band and overdue review, and a mitigation action
+  completed later still reads open and overdue then, so a later
+  closure no longer rewrites the earlier month.
+
+- A safeguarding external referral or closure dated before the
+  concern was reported is now refused naming the field, as is a
+  closure dated before its external referral: a step cannot have
+  happened before the report it belongs to, and nothing is
+  recorded on a refused date.
+- The journey report as of a past day now counts only what had
+  happened by that day: a touchpoint, matter opening or matter
+  closing dated later no longer rewrites the earlier month's
+  waits, friction or durations.
+- Pro bono panel report as of a past day now keeps that day's
+  panel: a member who joined after the day is not in it, a
+  placement completed after the day still reads accepted with no
+  completed hours then, and an offer answered after the day still
+  reads offered (and stale) on it, so later panel work no longer
+  rewrites the earlier month.
+- The parking permit status filter now matches the status a
+  permit held on the as-of day: a permit revoked in April lists
+  as active in March and only lists as revoked from its
+  revocation day.
+
+- Parking permits and the parking report as of a past day now keep
+  that day's status: a permit revoked in April still reads live in
+  March with its bay occupied, and expired rather than revoked on
+  days after it ended but before the revocation day.
+
+- Insurance policy and report totals as of a past day now keep
+  that day's claims money: a claim reported after the day is not
+  in its claimed total, and a claim settled after the day still
+  reads open and unsettled then, so a later settlement no longer
+  rewrites the earlier month.
+
+- Travel claims and the travel report as of a past day now keep
+  that day's status and money: a claim approved and paid in
+  April still shows submitted awaiting its decision in March,
+  with nothing paid, and a journey after the report day is not
+  in that day's report or list at all.
+
+- Grant milestone progress and reports as of a past day now keep
+  that day's status: a milestone submitted or verified later no
+  longer counts as submitted or verified in an earlier month, and
+  a dependent milestone stays blocked until its dependency's
+  verification day.
+
+- Reversing a disbursement or client-expense decision now records
+  the reversal day and the decision it reversed (schema 49; today
+  by default, a future day or one before the decision is refused
+  by name). Reversing a March approval in April no longer erases
+  the approval from March's report: March keeps its committed and
+  approved-unpaid money, and April reads awaiting decision.
+  Decisions reversed before this change keep no recorded reversal
+  day; none is invented.
+- Waitlist lists and reports as of a past day now keep that day's
+  queue: an entry enqueued after the day is not in its list or
+  counts, and an offer made after the day still reads as waiting
+  then, so a later month no longer rewrites the earlier queue.
+
+- Supply stock, movements and counts as of a past day now keep
+  that day's quantity: a later issue no longer rewrites the
+  earlier month, a count dated in that month is judged against
+  that month's stock, and a variance resolved later stays open
+  in the earlier view until its resolution day.
+
+- The funding report's volunteer hours are now bounded by the
+  report day: hours worked in April no longer appear in a March
+  report, so a closed month keeps the hours that had happened by
+  then, matching its as-of spent total.
+
+- The procurement report as of a past day now keeps that day's
+  money: a supplier invoice paid in a later month is still unpaid
+  (and overdue when past due) in the earlier month's report, its
+  spend lands in the payment month, and an invoice received after
+  the report day is not in that report at all.
+
+- Backup job details and reports as of a past day now count only
+  runs and restore tests that had happened by that day: a later
+  successful run no longer clears an earlier stale or failing
+  report, and a later passed restore test no longer rewrites the
+  earlier restore-test date.
+
+- Appeal and pledge totals as of a past day now keep that day's
+  money: a gift received after the day is not in its total, and a
+  gift refunded after the day still counted as received then, so
+  an appeal or pledge line agrees with the donations report
+  totals instead of rewriting the earlier month.
+
+- Voiding a petty cash transaction now records the void day
+  (`petty-transaction-void --voided-on`, today by default; a
+  future day or a day before the transaction is refused by
+  name). A March spend voided in April keeps March's balance
+  and spend total and frees April, instead of rewriting March.
+  Schema 48 adds `petty_transactions.voided_on`; transactions
+  voided before this keep no recorded void day and stay out of
+  every balance.
+
+- CPD progress and the CPD report as of a past day now count an
+  activity only once it had happened, and as verified only once
+  its decision day had arrived: an April verification no longer
+  rewrites March progress or marks a requirement met in March.
+  A goal resolved after the report day still shows open then.
+
+- Creating a Gift Aid claim whose period ends in the future is
+  refused naming period_end: the period has not ended, so its
+  donations cannot be batched and locked away from a claim that
+  could be submitted today. Nothing is recorded on a refused
+  period; a claim ending today batches as before.
+
+- A disbursement or client-expense payment dated after an as-of
+  report day no longer reads paid in that earlier report: March
+  keeps an April payment approved-unpaid, and a claim decided in
+  April still reads submitted in March, so a closed month's
+  totals are not rewritten by next month's money.
+- An interpreter booking that has not started yet can no longer
+  be recorded no-show today: it is refused naming starts_at and
+  nothing is recorded, so committed cost and the no-show rate
+  cannot clear for a session that never happened. Cancelling a
+  future booking stays a plan.
+
+- Reconciling a petty float on a past day now judges the count
+  against that day's balance: a spend recorded in April no
+  longer creates a variance in a March count, so an earlier
+  month keeps its own total.
+
+- Budget virement accepts the clinic's own category names (such as
+  `legal_fees`), the same names budget lines and expenses already
+  accepted, instead of refusing them against a fixed list and
+  trapping their unspent allocation.
+
+- Registering first-aid equipment with a future installation
+  date, or recording a use with a future date, is refused by
+  field name: those steps already happened, so a kit cannot look
+  installed today or need restock today by naming tomorrow's
+  day. Nothing is recorded on a refused date; pad and battery
+  expiry dates ahead stay plans.
+
+- Voiding a grant expense now records the void day
+  (`grant-expense-void --voided-on`, today by default; a future
+  day or a day before the spend is refused by name). A March
+  expense voided in April keeps March's spent total and frees
+  April, instead of rewriting March to zero. Schema 47 adds
+  `grant_expenses.voided_on`; expenses voided before this keep
+  no recorded void day and stay out of every total.
+- Registering fire equipment with a future installation date, or
+  closing a fire drill with a future date, is refused by field
+  name: those steps already happened, so equipment cannot look
+  installed and an overdue drill follow-up cannot clear today by
+  naming tomorrow's day. Nothing is recorded on a refused date;
+  a service due date ahead stays a plan.
+- Adding a checklist template item that only differs from an
+  existing item by a non-ASCII letter's case or an accent is
+  refused as already on the template, the same folding template
+  creation uses: one document cannot land twice on a template —
+  and then twice on every matter it is applied to. Applying a
+  template that already holds such a duplicate adds the document
+  once.
+- Registering access equipment with a future last-inspection
+  date, or recording an inspection with a future date, is
+  refused by field name: the inspection already happened, so
+  overdue equipment cannot look inspected today — and block
+  today's real inspection — by naming tomorrow's day. Nothing
+  is recorded on a refused date.
+- Submitting or accepting a funder report pack, verifying a pack
+  figure, or raising or answering a funder query with a future
+  date is refused by field name: those steps already happened, so
+  a pack cannot look submitted or accepted — and a query cannot
+  look answered — today by naming tomorrow's day. Nothing is
+  recorded on a refused date; a pack period and due date ahead
+  stay plans.
+- Recording a grant application with a future applied date is
+  refused by field name: the application already happened, so a
+  grant cannot be recorded — and awarded — today by naming
+  tomorrow's day. Nothing is recorded on a refused date; the
+  grant start, end and reporting due dates stay plans.
+- Verifying an annual report figure, approving the report, or
+  publishing it with a future date is refused by field name: those
+  steps already happened, so a report cannot look verified,
+  approved or published today by naming tomorrow's day. Nothing is
+  recorded on a refused date; the publication target stays a plan.
+- A disbursement recovery or write-off now records its own day
+  as a dated movement: money recovered or written off in April
+  no longer rewrites March's disbursements report, each partial
+  recovery counts from its own day, and the movements travel in
+  backups and the CSV register export. Recoveries and
+  write-offs recorded before this change keep their stored
+  totals; their day was never recorded and is not invented.
+- Publishing or closing a rota period, or deciding a shift swap,
+  with a future date is refused by field name: those steps already
+  happened, so a period cannot look published or closed — with its
+  shifts completed — and a shift cannot change hands today by
+  naming tomorrow's day. Nothing is recorded on a refused date;
+  planning a period ahead and cancelling it stay plans.
+- Thanking a donation with a future date is refused by field
+  name: the thank already happened, so a gift cannot leave
+  today's unthanked count — and block today's real thank — by
+  naming tomorrow's day. Nothing is recorded on a refused date;
+  a pledge starting ahead stays a plan.
+- Resolving a matter deadline, receiving a checklist document, or
+  correcting a document's received date with a future date is
+  refused by field name: those steps already happened, so a filing
+  cannot look done and a document cannot look received today by
+  naming tomorrow's day. Nothing is recorded on a refused date; a
+  future deadline due date stays a plan.
+- Marking an appointment that has not started yet completed or
+  no-show, or sending a referral with a future sent date, is
+  refused by field name: those steps already happened, so a
+  future appointment cannot count attended today and a referral
+  cannot look sent today by naming tomorrow's day. Nothing is
+  recorded on a refused date; booking ahead, cancelling a future
+  appointment, and the referral follow-up date stay plans.
+- Every future-date refusal now asks one `today()`, with no
+  setting or environment variable moving it.
+- Placing or releasing a retention legal hold, archiving a
+  retention item, or recording its destruction with a future date
+  is refused by field name: those steps already happened, so a
+  file cannot look held, archived, or destroyed — with its title
+  blanked — today by naming tomorrow's day. Nothing is recorded
+  on a refused date; extending retain-until ahead stays a plan.
+- Publishing a translated material with a future review date,
+  logging a language request dated in the future, or fulfilling a
+  request with a future date is refused by field name: those steps
+  already happened, so a material cannot look reviewed and a
+  request cannot count fulfilled today by naming tomorrow's day.
+  Nothing is recorded on a refused date; the next review due date
+  stays a plan.
+- Completing a vehicle booking that has not started, reporting a
+  vehicle defect, or resolving one with a future date is refused by
+  field name: those steps already happened, so a future trip cannot
+  move today's odometer and a future critical defect cannot take a
+  vehicle out of service today. Booking ahead and cancelling a
+  future booking stay plans.
+- Booking a clinic-session seat with a future booked_on date, or
+  marking attendance/no-show or completing a session that has not
+  started yet, is refused by field name: those steps already
+  happened, so a future clinic cannot count attended or completed
+  today. Nothing is recorded on a refused date; scheduling a
+  session ahead and cancelling a future booking stay plans.
+- Marking a room booking completed or no-show before it starts is
+  refused by field name: that outcome already happened, so a future
+  meeting cannot enter today's room figures or free its slot as if
+  it had taken place. Nothing is recorded on a refused outcome;
+  booking and cancelling a room ahead stay plans.
+- Starting or completing a retention schedule review, or approving
+  or completing a destruction batch, with a future date is refused
+  by field name: those steps already happened, so policy decisions
+  cannot apply and records cannot be destroyed with a certificate
+  issued today by naming tomorrow's day. Nothing is recorded on a
+  refused date; the batch schedule and next review dates stay plans.
+- Signing, activating, expiring, or terminating a partnership MOU,
+  or completing one of its commitments, with a future date is
+  refused by field name: those steps already happened, so an MOU
+  cannot look signed or active and an overdue commitment cannot
+  clear today's report by naming tomorrow's day. Nothing is
+  recorded on a refused date; the MOU period, commitment due dates,
+  and protocol review dates stay plans.
+- Activating or reviewing a referral pathway, starting a pathway
+  use, or advancing/completing a use with a future date is refused
+  by field name: those steps already happened, so a route cannot
+  look active and reviewed and a referral cannot count completed
+  today by naming tomorrow's day. Nothing is recorded on a refused
+  date; the next review date stays a plan.
+- Recording a reminder attempt or a client confirmation with a
+  future date is refused by field name: those steps already
+  happened, so a reminder cannot look sent or confirmed today by
+  naming tomorrow's day. Nothing is recorded on a refused date;
+  scheduling a reminder ahead stays a plan.
+- Activating, completing, or archiving a strategic plan, or
+  recording a KPI measurement for a period that has not ended,
+  with a future date is refused by field name: those steps already
+  happened, so a plan cannot look approved and a KPI cannot turn
+  green today by naming tomorrow's day. Nothing is recorded on a
+  refused date; the plan period and objective due dates stay plans.
+- Scoring a QA checklist item, completing a QA review, or
+  completing a corrective action with a future date is refused by
+  field name: those steps already happened, so a review cannot
+  look started or finished and an overdue action cannot clear
+  today's report by naming tomorrow's day. Nothing is recorded on
+  a refused date; scheduling a review ahead and action due dates
+  stay plans.
+- Recording an impact measurement or evidence for a period that
+  has not finished is refused by field name: those records already
+  happened, so a future value cannot become today's latest progress
+  and future evidence cannot support today's claim by naming a
+  period still ahead. Nothing is recorded on a refused date.
+- Granting or revoking IT access, expiring grants, moving a
+  system, deciding or completing an access review, or
+  deprovisioning a staff member with a future date is refused by
+  field name: those steps already happened, so a grant cannot hold
+  a licence seat today, a live grant cannot expire or be revoked
+  today, and a review cannot clear today by naming tomorrow's day.
+  Nothing is recorded on a refused date; licence renewal, grant
+  expiry, and review due dates stay plans.
+- Booking a training place, cancelling it, or marking attendance
+  with a future date, and completing a course that has not started,
+  are refused by field name: those steps already happened, so a
+  future cancellation cannot promote the waitlist today and future
+  attendance cannot enter today's figures. Nothing is recorded on a
+  refused date; course start and end dates stay plans.
+- Completing a referral follow-up with a future date is refused
+  by field name: the completion already happened, so an overdue
+  follow-up cannot clear today's partner report, and no chained
+  follow-up can be created, by naming tomorrow's day. Nothing is
+  recorded on a refused date; the next follow-up due date stays
+  a plan.
+- Activating or retiring a journey map, or recording a client
+  touchpoint, with a future date is refused by field name: those
+  steps already happened, so a map cannot look reviewed and a
+  person's wait and friction cannot enter today's journey figures
+  by naming tomorrow's day. Nothing is recorded on a refused date;
+  the next review date and pain-point due dates stay plans.
+- Completing a risk mitigation action or closing a risk with a
+  future date is refused by field name: those steps already
+  happened, so an overdue action and an open extreme risk cannot
+  clear today's register by naming tomorrow's day, and today's
+  real completion or closure cannot then be refused as already
+  done. Nothing is recorded on a refused date; review and due
+  dates stay plans.
+- Starting, checking in to, completing, cancelling, or escalating
+  a lone-working session with a future moment is refused by field
+  name: those steps already happened, so an overdue session cannot
+  clear today's board by naming a moment that has not happened.
+  Nothing is recorded on a refused moment; planning a session
+  ahead stays a plan.
+- Revoking a parking permit with a future date is refused by field
+  name: the revocation already happened, so a live permit cannot
+  stop counting and its bay cannot look free today by naming
+  tomorrow's day. Nothing is recorded on a refused date; the
+  permit's start and end dates stay plans.
+- Reporting a maintenance job with a future date is refused by
+  field name: the report already happened, so a job cannot join
+  today's open work by naming tomorrow's day. Nothing is recorded
+  on a refused date; the job due date stays a plan.
+- Pausing or ending a supervision arrangement, marking a future
+  supervision session held or no-show, or completing a supervision
+  action with a future date is refused by field name: those steps
+  already happened, so overdue supervision cannot clear today and
+  minutes and matters cannot be counted by naming tomorrow's day.
+  Nothing is recorded on a refused date; scheduling and cancelling
+  future sessions and action due dates stay plans.
+- Reporting a safety incident, recording its external report,
+  completing a corrective action, or closing the incident with a
+  future date is refused by field name: those steps already
+  happened, so an overdue action and an outstanding external
+  report cannot clear today by naming tomorrow's day. Nothing is
+  recorded on a refused date; action due dates stay plans.
+- Recording a boiler service with a future date is refused by
+  field name: the service already happened, so an overdue boiler
+  cannot look serviced today, and today's real service cannot be
+  blocked as before the last one, by naming tomorrow's day.
+  Nothing is recorded on a refused date; the next due date stays
+  derived from the last real service.
+- A future-dated recruitment application or stage move, completing
+  or no-showing a future interview, requesting, receiving or
+  verifying a volunteer check with a future date, expiring checks
+  as of a future day, or completing a future recruitment event is
+  refused by field name: those steps already happened, so nobody
+  is screened, interviewed, checked current or counted as
+  attending today by naming tomorrow's day. Nothing is recorded
+  on a refused date; campaign windows, scheduled interviews,
+  check due and expiry dates, planned events and cancelling a
+  future interview stay plans.
+- Enqueueing, offering, expiring or accepting a waitlist entry with
+  a future date is refused by field name: those steps already
+  happened, so nobody joins or leaves today's queue, and no live
+  offer lapses, by naming tomorrow's day. Nothing is recorded on a
+  refused date; offer expiry stays derived from the offer day.
+- Signing a visitor in or out with a future moment is refused by
+  field name: those steps already happened, so a visitor cannot
+  join today's evacuation rollcall, hold a badge, or leave with
+  weeks of minutes on site by naming a moment that has not
+  happened. Nothing is recorded on a refused moment; the expected
+  departure stays a plan.
+- An involvement panel or member step, a meeting marked held, or a
+  recommendation proposed or decided with a future date is refused by
+  field name: those steps already happened, so a meeting scheduled
+  ahead cannot count as held today and an unanswered recommendation
+  cannot look decided. Nothing is recorded on a refused date;
+  scheduled meetings and due dates stay plans.
+- A board appointment, a meeting marked held, or a decision marked
+  implemented with a future date is refused by field name: those
+  steps already happened, so nobody governs today, no meeting counts
+  as held, and no decision counts as done by naming tomorrow's day.
+  Nothing is recorded on a refused date; scheduling meetings and
+  decision due dates stay plans.
+- Approving, retiring, reviewing or acknowledging a policy with a
+  future date is refused by field name: those steps already
+  happened, so a policy cannot become active, collect a read
+  receipt, clear its review, or leave the register today by naming
+  tomorrow's day. Nothing is recorded on a refused date; effective
+  and review due dates stay plans.
+- A wellbeing check-in, caseload review, or transfer decision dated
+  in the future is refused by field name: those steps already
+  happened, so a future check-in cannot become the latest support
+  signal today and a future decision cannot move a matter today.
+  Nothing is recorded or moved on a refused date.
+- A DSE workstation assessment or action completion dated in the
+  future is refused by field name: those steps already happened, so
+  staff cannot look assessed today, or an open action closed, by
+  naming tomorrow's day. Nothing is recorded on a refused date;
+  review and action due dates stay plans.
+- Reviewing or activating an education module, or moving an
+  education session, with a future date is refused by field name:
+  those steps already happened, so overdue material cannot look
+  reviewed today, and a session planned ahead cannot be delivered
+  today, by naming tomorrow's day. Nothing is recorded on a
+  refused date; review due dates and planned sessions stay plans.
+- Interpreter credential issue/verification, observed-practice
+  reviews, and feedback receipt/resolution with a future date are
+  refused by field name: those steps already happened, so nobody
+  becomes eligible today on a qualification or review dated
+  tomorrow. Nothing is recorded on a refused date; credential
+  expiry stays a future plan.
+- Completing an onboarding task or probation review, or completing
+  or withdrawing an onboarding case, with a future date is refused
+  by field name: those steps already happened, so mandatory tasks
+  cannot settle and a final review cannot pass today by naming
+  tomorrow's day. Nothing is recorded on a refused date; task and
+  review due dates stay plans.
+- Recording equality consent, withdrawing it, or completing or
+  dropping an equality action with a future date is refused by
+  field name: those steps already happened, so characteristics
+  cannot be recorded or erased today by naming tomorrow, and an
+  open action cannot close today with tomorrow's date. Nothing is
+  recorded on a refused date; action due dates stay plans.
+- Opening or closing a feedback survey, or submitting a response,
+  with a future date is refused by field name: those steps already
+  happened, so today's response count cannot include a form dated
+  tomorrow. Nothing is recorded on a refused date; a survey window
+  planned ahead stays a plan.
+- Registering a COSHH chemical with a future last assessment, or
+  recording a control assessment, stock move or disposal with a
+  future date, is refused by field name: those steps already
+  happened, so quarantined or overdue stock cannot return to use
+  today by naming tomorrow's assessment. Nothing is recorded on a
+  refused date; the expiry date stays a plan.
+- Registering a pest contract with a future last visit, or recording
+  a pest visit with a future date, is refused by field name: those
+  visits already happened, so an overdue contract cannot look in
+  date today by naming tomorrow's visit. Nothing is recorded on a
+  refused date; the next visit due date stays derived.
+- A winter gritting run recorded with a future date is refused by
+  field name: the run already happened, so salt cannot leave the
+  store today for a run named tomorrow. Nothing is recorded on a
+  refused date.
+- A lost-property item found, returned to its owner, or disposed
+  of or donated with a future date is refused by field name: those
+  steps already happened, so an item cannot leave the stored list
+  today, or pass its retention gate, by naming tomorrow's day.
+  Nothing is recorded on a refused date; the retention deadline
+  stays derived from the found date.
+- PPE issued, returned or written off with a future date is
+  refused by field name: those movements already happened, so
+  stock cannot shrink or free up today for a movement dated
+  tomorrow. Nothing is recorded on a refused date; the expiry
+  date stays a plan and may be in the future.
+- Archive box sealing, destruction, retrieval requests and
+  retrieval receipt/return/cancellation with a future date are
+  refused by field name: those steps already happened, so a box
+  cannot be destroyed today past its retention review gate by
+  naming a future destruction day. Nothing is recorded on a
+  refused date; retention review and due-back dates stay plans.
+- Returning a borrowed digital-session device with a future date
+  is refused by field name: the return already happened, so a
+  device still out cannot leave the outstanding list today by
+  naming tomorrow's return day. Nothing is recorded on a refused
+  date; scheduling a session ahead stays a plan.
+- An asbestos inspection, a registration last-inspection date, or a
+  removal dated in the future is refused by field name: those steps
+  already happened, so overdue material cannot look in date today
+  on an inspection dated tomorrow, and today's real inspection is
+  no longer refused as before that future one. Nothing is recorded
+  on a refused date.
+- A helpdesk ticket opened, updated, escalated or resolved with a
+  future date is refused by field name: those steps already
+  happened, so an overdue ticket cannot clear today on a resolution
+  dated tomorrow. Nothing is recorded on a refused date; the due
+  date stays a plan and may be in the future.
+- Registering equipment with a future last-service date is refused
+  by field name: that service already happened, so an overdue unit
+  cannot look in date today by naming tomorrow's service day.
+  Nothing is recorded on a refused date.
+- The locked development requirements now carry the Windows-only
+  tzdata package (same version and `sys_platform == 'win32'`
+  marker as pyproject.toml and uv.lock). The documented install
+  installs requirements-dev.txt and then the project with
+  `--no-deps`, so a Windows machine previously got no IANA
+  timezone database at all and every named zone failed there.
+
+- A confidential-waste collection recorded collected, missed or
+  cancelled with a future date, or a fill reading dated in the
+  future, is refused by field name: those steps already happened,
+  so a bin cannot empty today on a destruction certificate for a
+  handover dated tomorrow. Nothing is recorded on a refused date;
+  the scheduled collection day stays a plan and may be in the
+  future.
+- A site key issued, returned or reported lost with a future date
+  is refused by field name: those movements already happened, so a
+  key still out cannot show as available today for a return dated
+  tomorrow. Nothing is recorded on a refused date; the due-back
+  date stays a plan and may be in the future.
+- A CPD activity logged, verified or rejected, or a development goal
+  resolved, with a future date is refused by field name: those steps
+  already happened, so their minutes and status cannot move today for
+  work dated tomorrow. Nothing is recorded on a refused date; the
+  requirement period and goal due date stay plans and may be in the
+  future.
+- An air-quality reading recorded, a monitor calibrated, or a
+  monitor registered with a last-calibrated date in the future is
+  refused by field name: those steps already happened, so a good
+  reading dated tomorrow cannot become the latest reading and hide
+  today's poor air, and tomorrow's calibration cannot clear an
+  overdue monitor today. Nothing is recorded on a refused date.
+- File permissions are decided in one place, asked by both health
+  reporting and the tests: exactly 0o600 on Linux and macOS, while
+  on Windows -- where chmod always reports 0o666 and access comes
+  from the user account -- health says so in its permissions line
+  instead of calling a healthy clinic degraded.
+
+- A continuity exercise run, or a follow-up action completed, with
+  a future date is refused by field name: those steps already
+  happened, so an overdue action cannot be closed today by naming
+  tomorrow's completion day. Nothing is recorded on a refused
+  date; the action due date stays a plan and may be in the future.
+- Water-access attention items no longer appear twice in the
+  attention report: the shared water builder is private again, so
+  only the asbestos/COSHH builder that reuses it is collected.
+- The saved clinic currency table is declared in the schema
+  migrations instead of being created only lazily, so export/import
+  table lists derived from the migrations include it. Databases
+  that already saved a currency keep it.
+- A portable-appliance (PAT) test recorded with a future date, or
+  an appliance registered with a future last-tested date, is
+  refused by field name: the test already happened, so an overdue
+  appliance cannot return to service today for a test dated
+  tomorrow, and today's real test is not blocked by it. Nothing
+  is recorded on a refused date.
+- An emergency light registered with a future last-tested date, or a
+  functional or duration test recorded with a future date, is refused
+  by field name: the test already happened, so an overdue light
+  cannot return to service today on a test dated tomorrow, and
+  today's real test is not then refused as before the last one.
+  Nothing is recorded on a refused date.
+- A pro bono member joining or leaving, a placement offered, or a
+  placement accepted, declined, withdrawn or completed with a
+  future date is refused by field name: those steps already
+  happened, so completed hours cannot land in today's totals for
+  work dated tomorrow. Nothing is recorded on a refused date.
+- A library loan, return or lost-copy mark dated in the future is
+  refused by field name: those custody steps already happened, so
+  available copies cannot drop, free up or shrink today for a
+  movement dated tomorrow. Nothing is recorded on a refused date;
+  the derived due date stays a plan and may be in the future.
+- A translation job delivered, checked or cancelled with a future
+  date is refused by field name: those steps already happened, so
+  the actual cost and the job status cannot move today for tomorrow.
+  Nothing is recorded on a refused date; the due date stays a plan
+  and may be in the future.
+- An agency interpreter booking confirmed, completed, cancelled or
+  recorded as a no-show with a future moment is refused by field
+  name: those steps already happened, so a booking scheduled next
+  week cannot be completed today by naming next week's moment, and
+  its invoiced cost cannot land in today's completed totals. The
+  booking itself may still be scheduled in the future.
+- An original document received, moved, returned, reported lost or
+  reported found with a future date is refused by field name: those
+  custody movements already happened, so a client's passport cannot
+  appear held, returned or lost today for tomorrow. Nothing is
+  recorded on a refused date; the due-return date stays a plan and
+  may be in the future.
+- An accreditation criterion assessed or verified, a cycle moved
+  on (submitted or decided), or a corrective action completed
+  with a future date is refused by field name: those steps already
+  happened, so compliance cannot appear met today for tomorrow.
+  Nothing is recorded on a refused date; the cycle target date,
+  action due date and award expiry stay plans.
+- A matter opened, its opened date corrected, the matter closed,
+  or its outcome recorded with a future date is refused by field
+  name: those steps already happened, so a matter cannot appear
+  opened or closed today for tomorrow. Nothing is recorded on a
+  refused date; a future deadline stays a plan.
+- A supply movement, stock count or count-variance resolution
+  dated in the future is refused by field name: those steps already
+  happened, so stock on hand cannot move today for a receipt,
+  issue or shelf count dated tomorrow. Nothing is recorded on a
+  refused date.
+- A panel expense claimed, approved, rejected or paid with a
+  future date is refused by field name: those movements already
+  happened, so expense money cannot move today for tomorrow.
+  Nothing is recorded on a refused date.
+- A cleaning visit completed, an issue reported, or an issue
+  resolved with a future date is refused by field name: those
+  steps already happened, so completion and quality rates cannot
+  move today for tomorrow. Nothing is recorded on a refused date;
+  scheduling a future visit stays a plan.
+- A reasonable adjustment requested, decided, reviewed or ended
+  with a future date is refused by field name: those steps already
+  happened, so an agreement cannot appear in force today for
+  tomorrow. Nothing is recorded on a refused date; the planned
+  review date stays a plan and may be in the future.
+- A supplier contract activated, given notice, or ended with a
+  future date is refused by field name: those steps already
+  happened, so contract status and annual value cannot move today
+  for tomorrow. Nothing is recorded on a refused date; the
+  contract period itself stays a plan and may be in the future.
+- A timesheet entry, submission, decision, lock or week copy
+  dated in the future is refused by field name: recorded minutes
+  are work that already happened, so payroll cannot freeze minutes
+  nobody has worked yet. Nothing is recorded on a refused date;
+  opening an empty sheet for a future week stays a plan.
+- A franking top-up, a dispatch sent, or a dispatch outcome
+  (delivered, returned or lost) dated in the future is refused by
+  field name: those movements already happened, so the franking
+  balance and a dispatch status cannot move today for tomorrow.
+  Nothing is recorded on a refused date; the expected delivery date
+  stays a plan and may be in the future.
+- A Gift Aid claim reference copied with look-alike letters (for
+  example full-width characters) is now recognised as the same
+  claim and refused, and a claim submitted with a future date is
+  refused by field name: submission already happened, so reclaim
+  money cannot move today for tomorrow. Nothing is recorded on a
+  refused reference or date.
+
+- An asset acquired, assigned, returned, moved, serviced or
+  stocktaken with a future date is refused by field name: those
+  movements already happened, so purchase value and custody cannot
+  move today for tomorrow. Nothing is recorded on a refused date;
+  warranty, next-service and stocktake due dates stay plans and may
+  be in the future.
+- A data-protection request received, identity-checked, extended,
+  or completed with a future date is refused by field name: those
+  steps already happened, so a deadline cannot move today for a
+  decision dated tomorrow. Nothing is recorded on a refused date.
+- An insurance policy activated, lapsed or cancelled with a future
+  date, a claim with a future incident or report date, and a claim
+  step (including a settlement) dated in the future, are refused by
+  field name: those movements already happened, so cover and
+  claimed and settled money cannot move today for tomorrow.
+  Nothing is recorded on a refused date; the policy period itself
+  stays a plan and may be in the future.
+- A volunteer pipeline transition or a training completion dated in
+  the future is refused by field name: those steps already happened,
+  so a volunteer cannot become active, exit, or count as trained
+  tomorrow. Nothing is recorded on a refused date; scheduling a
+  training for a future day stays a plan and may be in the future.
+- A utility meter reading dated in the future, a utility bill for
+  a period that has not finished, and a bill marked paid or
+  disputed with a future date are refused by field name: those
+  movements already happened, so usage and money cannot move today
+  for tomorrow. Nothing is recorded on a refused date; the bill due
+  date stays a plan and may be in the future.
+- A donation reference copied with look-alike letters (for example
+  full-width characters from a bank statement) is now recognised as
+  the same reference and refused, so one bank payment cannot be
+  recorded as two donations.
+- A transport voucher batch purchased, a voucher issued or
+  resolved, an expiry sweep, or a batch closed with a future date
+  is refused by field name: those movements already happened, so
+  prepaid value cannot move today for tomorrow. Nothing is
+  recorded on a refused date; a batch or voucher expiry date stays
+  a plan and may be in the future.
+- Correspondence logged or moved through its handling states with a
+  future date is refused by name: an item that arrived or was sent,
+  and a response already given, cannot be recorded for tomorrow.
+  Nothing is recorded on a refused date; the planned response due
+  date stays a plan and may be in the future.
+- An absence decision, cancellation or completion, and a handover
+  resolution, dated in the future are refused by name: these steps
+  already happened, so they cannot be recorded for tomorrow.
+  Nothing is recorded on a refused date; requesting a future
+  absence stays a plan and is still allowed.
+- A disbursement cost incurred, approved or written off with a
+  future date is refused by name: those steps already happened,
+  so they cannot be recorded for tomorrow. Nothing is recorded
+  on a refused date; the recovery due date stays a plan and may
+  be in the future.
+- The README workday now also pays a matter disbursement: plain
+  75 is stored as 7500 minor units, approved by the second team
+  member and paid the same day, with the day totals updated
+  (16 entities, backup total 21) in both READMEs.
+- Windows: health no longer reports degraded for the database
+  file mode (Windows has no POSIX mode bits; a normal file
+  reports 0o666 whatever its ACL says), and the today page
+  renders with the device date / UTC when clinic choices are not
+  entered yet or the chosen timezone cannot be resolved, instead
+  of crashing.
+- A CSV cell carrying a NUL character (a damaged or binary copy
+  saved as CSV) now fails its own row naming the cell on every
+  supported Python, including 3.10, whose csv reader used to refuse
+  the whole file with a raw parser message; the good rows in the
+  same file still enter.
+
 - Duplication merged further, no behaviour change: repeated list,
   assign and cancel shells, attention builders and expiry sweeps
   are declared once and derived from their declarations instead of

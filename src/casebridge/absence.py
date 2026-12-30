@@ -175,6 +175,7 @@ def decide_absence(
     actor, decision, day, decision_note = helpers.transition_inputs(
         actor, decision, ("approved", "declined"), on, decision_note, "decision/on/decision_note"
     )
+    validation.require_not_future(day, "on")
     if decision == "declined" and not decision_note:
         raise ValidationError("decision_note is required when declining an absence")
     with store.write() as conn:
@@ -247,6 +248,7 @@ def transition_absence(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, ("cancelled", "completed"), on, "status/on"
     )
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         absence = helpers.get_row(conn, "staff_absences", absence_id)
         if to_status == "cancelled" and absence["status"] not in ("requested", "approved"):
@@ -327,7 +329,7 @@ def resolve_handover_item(
     validation.require_present(
         evidence, "evidence is required: record what was handed over or why waived"
     )
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         helpers.fetch_status(conn, "absence_handover_items", item_id, "open", "handover item")
         return helpers.update_row(

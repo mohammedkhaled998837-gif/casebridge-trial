@@ -34,7 +34,9 @@ def add_recommendation(
 ) -> entries.Record:
     actor, title = helpers.actor_text(actor, title, "title")
     category = validation.require_choice(category, "category", RECOMMENDATION_CATEGORIES)
-    day = validation.optional_date(proposed_on, "proposed_on") or date.today()
+    day = validation.require_not_future(
+        validation.optional_date(proposed_on, "proposed_on") or date.today(), "proposed_on"
+    )
     with store.write() as conn:
         panel = helpers.get_row(conn, "involvement_panels", panel_id)
         if panel["status"] == "closed":
@@ -76,7 +78,7 @@ def transition_recommendation(
         note_field="response",
         note_max_len=2000,
     )
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     due = validation.optional_date(due_on, "due_on")
     with store.write() as conn:
         rec = helpers.get_row(conn, "panel_recommendations", recommendation_id)
@@ -149,7 +151,9 @@ def claim_expense(
     kind, receipt_ref = helpers.choice_note(
         kind, "kind", EXPENSE_KINDS, receipt_ref, note_field="receipt_ref"
     )
-    day = validation.optional_date(claimed_on, "claimed_on") or date.today()
+    day = validation.require_not_future(
+        validation.optional_date(claimed_on, "claimed_on") or date.today(), "claimed_on"
+    )
     if amount_cents >= choices.receipt_threshold_cents and not receipt_ref:
         raise ValidationError(
             f"claims at or over {choices.receipt_threshold_cents} cents require a receipt reference"
@@ -181,6 +185,7 @@ def transition_expense(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, ("approved", "rejected", "paid"), on, "to_status/on"
     )
+    validation.require_not_future(day, "on")
     allowed = {
         "submitted": ("approved", "rejected"),
         "approved": ("paid",),

@@ -24,6 +24,24 @@ OPEN_CLAIM_STATUSES = ("reported", "under_review", "approved")
 EXPECTED_COVER = ("professional_indemnity", "public_liability", "employers_liability")
 
 
+def _present_claim_as_of(claim: Record, day: date) -> Record:
+    """Present a claim as it stood on ``day``.
+
+    A settlement dated after the day had not happened yet then: its
+    amount and day stay out of that day's view and the claim was
+    still open then, so a later settlement cannot rewrite an
+    earlier month's claimed/settled money.
+    """
+    settled_on = claim.get("settled_on")
+    if settled_on and date.fromisoformat(str(settled_on)) > day:
+        claim["amount_settled_cents"] = None
+        claim["settled_on"] = None
+        claim["open"] = True
+    else:
+        claim["open"] = claim["status"] in OPEN_CLAIM_STATUSES
+    return claim
+
+
 def policy_detail(conn: Conn, policy_id: int, *, as_of: date | None = None) -> Record:
     policy = helpers.row_dict(helpers.get_row(conn, "insurance_policies", policy_id))
     day = as_of or date.today()
@@ -34,11 +52,15 @@ def policy_detail(conn: Conn, policy_id: int, *, as_of: date | None = None) -> R
     policy["renewal_due"] = bool(
         policy["status"] == "active" and day <= ends <= day + timedelta(days=notice)
     )
-    claims = helpers.select_rows(
-        conn, "insurance_claims WHERE policy_id = ? ORDER BY reported_on, id", (policy_id,)
-    )
+    claims = [
+        _present_claim_as_of(claim, day)
+        for claim in helpers.select_rows(
+            conn, "insurance_claims WHERE policy_id = ? ORDER BY reported_on, id", (policy_id,)
+        )
+        if date.fromisoformat(str(claim["reported_on"])) <= day
+    ]
     policy["claims"] = claims
-    policy["open_claims"] = sum(1 for c in claims if c["status"] in OPEN_CLAIM_STATUSES)
+    policy["open_claims"] = sum(1 for c in claims if c["open"])
     policy["claimed_cents"] = sum(int(c["amount_claimed_cents"]) for c in claims)
     policy["settled_cents"] = sum(int(c["amount_settled_cents"] or 0) for c in claims)
     return policy
@@ -166,6 +188,7 @@ def transition_policy(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, ("active", "lapsed", "cancelled"), on, "to_status/on"
     )
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     if to_status == "cancelled" and not note:
         raise ValidationError("cancelling a policy needs a note")
@@ -233,7 +256,7 @@ def claim_detail(conn: Conn, claim_id: int, *, as_of: date | None = None) -> Rec
     policy = helpers.get_row(conn, "insurance_policies", int(claim["policy_id"]))
     claim["cover_type"] = str(policy["cover_type"])
     claim["below_excess"] = int(claim["amount_claimed_cents"]) <= int(policy["excess_cents"])
-    claim["open"] = claim["status"] in OPEN_CLAIM_STATUSES
+    _present_claim_as_of(claim, day)
     claim["age_days"] = (day - date.fromisoformat(str(claim["reported_on"]))).days
     claim["stale"] = bool(claim["open"] and claim["age_days"] > 30)
     return claim
@@ -255,9 +278,13 @@ def add_claim(
     actor = helpers.require_actor(actor)
     claim_ref = validation.require_text(claim_ref, "claim_ref", max_len=80).upper()
     title = validation.require_text(title, "title")
-    incident = validation.parse_date(incident_on, "incident_on")
+    incident = validation.require_not_future(
+        validation.parse_date(incident_on, "incident_on"), "incident_on"
+    )
     reported = (
-        validation.parse_date(reported_on, "reported_on")
+        validation.require_not_future(
+            validation.parse_date(reported_on, "reported_on"), "reported_on"
+        )
         if reported_on is not None
         else date.today()
     )
@@ -318,6 +345,7 @@ def transition_claim(
         on,
         "to_status/on",
     )
+    day = validation.require_not_future(day, "on")
     decision_note = validation.optional_text(decision_note, "decision_note")
     if to_status in ("approved", "declined") and not decision_note:
         raise ValidationError(f"marking a claim {to_status} needs a decision note")
@@ -376,7 +404,11 @@ list_claims = listing.detail_lister(
 
 def _insurance_report_body(store: Store, day: date) -> Record:
     policies = list_policies(store, as_of=day)
-    claims = list_claims(store, as_of=day)
+    claims = [
+        claim
+        for claim in list_claims(store, as_of=day)
+        if date.fromisoformat(str(claim["reported_on"])) <= day
+    ]
     active = [p for p in policies if p["status"] == "active" and not p["expired_but_active"]]
     active_cover = {str(p["cover_type"]) for p in active}
     gaps = [cover for cover in EXPECTED_COVER if cover not in active_cover]

@@ -54,7 +54,9 @@ def add_light(
         location_detail, "location_detail", note, "note", first_max=300
     )
     tested = (
-        validation.parse_date(last_tested_on, "last_tested_on").isoformat()
+        validation.require_not_future(
+            validation.parse_date(last_tested_on, "last_tested_on"), "last_tested_on"
+        ).isoformat()
         if last_tested_on is not None
         else None
     )
@@ -96,7 +98,11 @@ def record_test(
     duration_minutes = validation.require_int(
         duration_minutes, "duration_minutes", minimum=0, maximum=1440
     )
-    day = validation.parse_date(tested_on, "tested_on") if tested_on is not None else date.today()
+    day = (
+        validation.require_not_future(validation.parse_date(tested_on, "tested_on"), "tested_on")
+        if tested_on is not None
+        else date.today()
+    )
     fault_detail, note = helpers.optional_pair(
         fault_detail, "fault_detail", note, "note", first_max=500
     )

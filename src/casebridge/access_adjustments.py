@@ -56,8 +56,9 @@ def add_adjustment(
 ) -> entries.Record:
     actor, kind = helpers.actor_choice(actor, kind, "kind", ADJUSTMENT_KINDS)
     detail = validation.require_text(detail, "detail", max_len=1000)
-    requested = (
-        validation.parse_date(requested_on, "requested_on") if requested_on else date.today()
+    requested = validation.require_not_future(
+        validation.parse_date(requested_on, "requested_on") if requested_on else date.today(),
+        "requested_on",
     )
     if (person_id is None) == (staff_id is None):
         raise ValidationError("name exactly one subject: a person or a staff member")
@@ -95,6 +96,7 @@ def decide_adjustment(
     actor, outcome, day, note = helpers.transition_inputs(
         actor, outcome, ("agreed", "declined"), on, note, "outcome/on/note"
     )
+    validation.require_not_future(day, "on")
     review = None
     if outcome == "agreed":
         if review_on is None:
@@ -141,6 +143,7 @@ def review_adjustment(
     actor, outcome, day, note = helpers.transition_inputs(
         actor, outcome, REVIEW_OUTCOMES, on, note, "outcome/on/note"
     )
+    validation.require_not_future(day, "on")
     next_review = None
     if outcome in ("continue", "change"):
         if next_review_on is None:
@@ -188,6 +191,7 @@ def end_adjustment(
     store: Store, actor: str, adjustment_id: int, *, on: object = None, note: str = ""
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     if not note:
         raise ValidationError("ending an adjustment requires a note")

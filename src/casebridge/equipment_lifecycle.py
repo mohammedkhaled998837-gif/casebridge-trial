@@ -226,7 +226,9 @@ def add(
         elif group == "last":
             last_value = kwargs.get(spec.last_field)
             last = (
-                validation.parse_date(last_value, spec.last_field)
+                validation.require_not_future(
+                    validation.parse_date(last_value, spec.last_field), spec.last_field
+                )
                 if last_value is not None
                 else None
             )
@@ -325,7 +327,7 @@ def record(
                 if on_value is not None
                 else date.today()
             )
-            if day > date.today():
+            if day > validation.today():
                 raise ValidationError(
                     f"{spec.on_field} is in the future; record the test when it happens"
                 )

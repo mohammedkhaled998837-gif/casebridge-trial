@@ -270,7 +270,9 @@ def place_hold(
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
     reason = validation.require_text(reason, "reason", max_len=1000)
-    placed = validation.parse_date(placed_on, "placed_on")
+    placed = validation.require_not_future(
+        validation.parse_date(placed_on, "placed_on"), "placed_on"
+    )
     with store.write() as conn:
         item = helpers.get_row(conn, "retention_items", item_id)
         # An early-archived file is still inside its retention period
@@ -303,7 +305,9 @@ def release_hold(
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
     reason = validation.require_text(reason, "reason", max_len=1000)
-    released = validation.parse_date(released_on, "released_on")
+    released = validation.require_not_future(
+        validation.parse_date(released_on, "released_on"), "released_on"
+    )
     with store.write() as conn:
         item = helpers.get_row(conn, "retention_items", item_id)
         if not item["legal_hold"]:
@@ -324,7 +328,9 @@ def release_hold(
 
 def archive_item(store: Store, actor: str, item_id: int, *, archived_on: object) -> entries.Record:
     actor = helpers.require_actor(actor)
-    archived = validation.parse_date(archived_on, "archived_on")
+    archived = validation.require_not_future(
+        validation.parse_date(archived_on, "archived_on"), "archived_on"
+    )
     with store.write() as conn:
         item = helpers.get_row(conn, "retention_items", item_id)
         if item["legal_hold"]:
@@ -390,7 +396,9 @@ def destroy_item(
 ) -> entries.Record:
     """Record destruction; blocked by holds and unexpired retention."""
     actor = helpers.require_actor(actor)
-    destroyed = validation.parse_date(destroyed_on, "destroyed_on")
+    destroyed = validation.require_not_future(
+        validation.parse_date(destroyed_on, "destroyed_on"), "destroyed_on"
+    )
     method = validation.require_text(method, "method")
     with store.write() as conn:
         item = helpers.get_row(conn, "retention_items", item_id)

@@ -60,6 +60,15 @@ def funding_report(
             currency: programme.get("awarded_by_currency", {}).get(currency, 0) - cents
             for currency, cents in spent_by_currency.items()
         }
+        # Volunteer hours are bounded by the report day too: hours
+        # worked in April had not happened in a March report, so the
+        # all-time programme total must not rewrite that month.
+        volunteer_minutes = helpers.sum_rows(
+            store.conn,
+            "minutes",
+            "volunteer_hours WHERE programme_id = ? AND worked_on <= ?",
+            (int(programme["id"]), day.isoformat()),
+        )
         programmes.append(
             {
                 "programme_id": programme["id"],
@@ -74,7 +83,7 @@ def funding_report(
                 "spent_by_currency": spent_by_currency,
                 "remaining_cents": (None if mixed else programme["awarded_cents"] - spent_cents),
                 "remaining_by_currency": remaining_by_currency,
-                "volunteer_hours": round(int(programme["volunteer_minutes"]) / 60, 2),
+                "volunteer_hours": round(volunteer_minutes / 60, 2),
                 "grants": [
                     {
                         "id": g["id"],

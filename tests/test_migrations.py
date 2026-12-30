@@ -1,11 +1,10 @@
 """Schema migration tests: a v1 database upgrades in place to the current schema."""
 
 import hashlib
-import os
 import sqlite3
-import stat
 
 import pytest
+from conftest import assert_private_file_mode
 
 from casebridge.store import MIGRATIONS, SCHEMA_VERSION, Store
 
@@ -32,7 +31,7 @@ def test_v1_database_upgrades_to_current_schema(tmp_path):
     store = Store(path)
     try:
         version = store.conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == SCHEMA_VERSION == 45
+        assert version == SCHEMA_VERSION == 50
         tables = {
             row[0]
             for row in store.conn.execute(
@@ -47,6 +46,8 @@ def test_v1_database_upgrades_to_current_schema(tmp_path):
             "checklist_templates",
             "partners",
             "referral_followups",
+            "clinic_currency",
+            "disbursement_movements",
         } <= tables
         deadline_cols = {
             row[1] for row in store.conn.execute("PRAGMA table_info(deadlines)").fetchall()
@@ -114,7 +115,7 @@ def test_new_database_file_builds_from_scratch(tmp_path):
     store = Store(path)
     try:
         assert store.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
-        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        assert_private_file_mode(path)
     finally:
         store.close()
 
@@ -127,7 +128,7 @@ def test_template_copy_schema_equals_scratch_fresh(tmp_path, template_database):
     fresh = Store(tmp_path / "fresh.db")
     try:
         assert _schema_snapshot(copied) == _schema_snapshot(fresh)
-        assert stat.S_IMODE(os.stat(copied_path).st_mode) == 0o600
+        assert_private_file_mode(copied_path)
         assert all(count == 0 for count in _schema_snapshot(copied)["counts"].values())
     finally:
         copied.close()

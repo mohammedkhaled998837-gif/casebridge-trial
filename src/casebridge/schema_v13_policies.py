@@ -44,11 +44,12 @@ supplier_contracts
 purchase_orders
   supplier_id>@suppliers contract_id>@supplier_contracts? title! category=other amount_cents#
     requested_by_staff_id>@staff approved_by_staff_id>@staff? status=draft ordered_on received_on
-    note=
+    cancelled_on note=
   index idx_purchase_orders(supplier_id, status)
 supplier_invoices private=variance_note,dispute_note
   purchase_order_id>@purchase_orders invoice_ref! amount_cents# received_on! due_on!
-    status=received approved_by_staff_id>@staff? paid_on variance_note= dispute_note=
+    status=received approved_by_staff_id>@staff? approved_on paid_on disputed_on
+    dispute_returned_on variance_note= dispute_note=
   index idx_supplier_invoices(status, due_on)
 """
 )

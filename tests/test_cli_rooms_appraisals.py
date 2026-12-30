@@ -82,9 +82,9 @@ def test_rooms_appraisals_cli_flow(tmp_path, capsys):
             "--title",
             "Client meeting",
             "--starts-at",
-            "2027-01-10T10:00:00+00:00",
+            "2026-12-10T10:00:00+00:00",
             "--ends-at",
-            "2027-01-10T11:00:00+00:00",
+            "2026-12-10T11:00:00+00:00",
             "--booked-by-staff-id",
             str(attorney["id"]),
             "--min-booking-minutes",
@@ -105,9 +105,9 @@ def test_rooms_appraisals_cli_flow(tmp_path, capsys):
             "--title",
             "Clash",
             "--starts-at",
-            "2027-01-10T10:30:00+00:00",
+            "2026-12-10T10:30:00+00:00",
             "--ends-at",
-            "2027-01-10T11:30:00+00:00",
+            "2026-12-10T11:30:00+00:00",
             "--booked-by-staff-id",
             str(attorney["id"]),
             "--min-booking-minutes",
@@ -123,9 +123,9 @@ def test_rooms_appraisals_cli_flow(tmp_path, capsys):
             db,
             "room-available",
             "--starts-at",
-            "2027-01-10T10:00:00+00:00",
+            "2026-12-10T10:00:00+00:00",
             "--ends-at",
-            "2027-01-10T11:00:00+00:00",
+            "2026-12-10T11:00:00+00:00",
             "--min-booking-minutes",
             "15",
             "--max-booking-minutes",
@@ -136,7 +136,7 @@ def test_rooms_appraisals_cli_flow(tmp_path, capsys):
     assert out(capsys) == []
     assert run(db, "room-booking-resolve", str(booking["id"]), "--outcome", "completed") == 0
     capsys.readouterr()
-    assert run(db, "report-rooms", "--as-of", "2027-01-15") == 0
+    assert run(db, "report-rooms", "--as-of", "2026-12-15") == 0
     assert out(capsys)["totals"]["rooms"] == 1
 
     # Appraisals: cycle, schedule, objective, hold, complete, report.
@@ -316,4 +316,4 @@ def test_rooms_appraisals_cli_flow(tmp_path, capsys):
 
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50

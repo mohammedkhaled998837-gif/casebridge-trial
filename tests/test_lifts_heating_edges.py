@@ -242,7 +242,7 @@ def test_attention_surfaces_lifts_heating(clinic):
 def test_health_and_metrics_counts(clinic):
     store = _seed(clinic)
     health = observability.health(store)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["lifts_isolated"] == 1
     assert health["boilers_isolated"] == 1
     assert health["fridges_quarantined"] == 1

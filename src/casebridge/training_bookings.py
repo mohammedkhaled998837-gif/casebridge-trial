@@ -140,6 +140,7 @@ def transition_course(
                 (note, date.today().isoformat(), helpers.now_iso(), course_id),
             )
         if to_status == "completed":
+            validation.require_not_future(date.fromisoformat(str(course["starts_on"])), "starts_on")
             unresolved = conn.execute(
                 "SELECT COUNT(*) FROM course_bookings"
                 " WHERE course_id = ? AND status IN ('booked', 'waitlisted')",
@@ -174,6 +175,7 @@ def book_course(
     note: str = "",
 ) -> Record:
     actor, day, note = helpers.actor_day_note(actor, booked_on, "booked_on", note)
+    validation.require_not_future(day, "booked_on")
     with store.write() as conn:
         course = helpers.get_row(conn, "training_courses", course_id)
         if course["status"] != "open":
@@ -244,7 +246,7 @@ def cancel_booking(
     store: Store, actor: str, booking_id: int, *, reason: str, on: object = None
 ) -> Record:
     actor, reason = helpers.actor_text(actor, reason, "reason")
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         booking = helpers.get_row(conn, "course_bookings", booking_id)
         if booking["status"] not in LIVE_BOOKINGS:
@@ -269,7 +271,7 @@ def mark_attendance(
     store: Store, actor: str, booking_id: int, *, outcome: str, on: object = None
 ) -> Record:
     actor, outcome = helpers.actor_choice(actor, outcome, "outcome", ("attended", "no_show"))
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         booking = helpers.get_row(conn, "course_bookings", booking_id)
         if booking["status"] != "booked":

@@ -67,7 +67,9 @@ def add_material(
     location_detail = validation.optional_text(location_detail, "location_detail", max_len=300)
     note = validation.optional_text(note, "note")
     inspected = (
-        validation.parse_date(last_inspected_on, "last_inspected_on").isoformat()
+        validation.require_not_future(
+            validation.parse_date(last_inspected_on, "last_inspected_on"), "last_inspected_on"
+        ).isoformat()
         if last_inspected_on is not None
         else None
     )
@@ -116,6 +118,7 @@ def record_inspection(
         action_detail,
         "condition_found/inspected_on/action_detail:500",
     )
+    validation.require_not_future(day, "inspected_on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         material = helpers.get_row(conn, "asbestos_materials", material_id)
@@ -204,7 +207,9 @@ def remove_material(
 ) -> Record:
     actor, removal_detail = helpers.actor_text(actor, removal_detail, "removal_detail", 500)
     note = validation.optional_text(note, "note")
-    day = validation.optional_date(removed_on, "removed_on") or date.today()
+    day = validation.require_not_future(
+        validation.optional_date(removed_on, "removed_on") or date.today(), "removed_on"
+    )
     with store.write() as conn:
         material = helpers.get_row(conn, "asbestos_materials", material_id)
         helpers.require_status(

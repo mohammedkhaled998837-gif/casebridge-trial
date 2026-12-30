@@ -47,7 +47,9 @@ def add_appliance(
         kind, "kind", KINDS, test_interval_days, "test_interval_days", 1, 3650
     )
     last = (
-        validation.parse_date(last_tested_on, "last_tested_on")
+        validation.require_not_future(
+            validation.parse_date(last_tested_on, "last_tested_on"), "last_tested_on"
+        )
         if last_tested_on is not None
         else None
     )
@@ -91,6 +93,7 @@ def record_test(
     actor, outcome, day = helpers.choice_day_inputs(
         actor, outcome, OUTCOMES, tested_on, "outcome/tested_on"
     )
+    validation.require_not_future(day, "tested_on")
     fault_detail = validation.optional_text(fault_detail, "fault_detail", max_len=500)
     note = validation.optional_text(note, "note")
     if outcome == "fail" and not fault_detail:

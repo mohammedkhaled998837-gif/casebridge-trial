@@ -109,6 +109,14 @@ def _validate_bundle(bundle: object) -> Record:
                 raise ValidationError(f"tables.{table}[{index}] must be an object")
             validation.reject_unknown_fields(row, set(columns), f"tables.{table}[{index}]")
             optional = set()
+            if bundle_version in range(1, 50):
+                # Pre-v50 bundles predate the recorded invoice
+                # approval/dispute days and order cancellation day;
+                # those rows keep NULL, the day is not invented.
+                optional |= {
+                    "supplier_invoices": {"approved_on", "disputed_on", "dispute_returned_on"},
+                    "purchase_orders": {"cancelled_on"},
+                }.get(table, set())
             if bundle_version in range(1, 43):
                 # Pre-v43 bundles predate the stated equipment choices;
                 # those rows keep the value they were judged by.
@@ -146,6 +154,13 @@ def _validate_bundle(bundle: object) -> Record:
                 f"tables.clinic_currency currency {row['currency']!r} is not an "
                 "ISO 4217 currency code"
             ) from None
+    if bundle_version in range(1, 50):
+        for row in tables.get("supplier_invoices", []):
+            row.setdefault("approved_on", None)
+            row.setdefault("disputed_on", None)
+            row.setdefault("dispute_returned_on", None)
+        for row in tables.get("purchase_orders", []):
+            row.setdefault("cancelled_on", None)
     if bundle_version in range(1, 43):
         for row in tables.get("aircon_units", []):
             row.setdefault("cooling_drop_floor_c_x10", 50)

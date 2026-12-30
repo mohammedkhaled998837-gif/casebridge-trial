@@ -33,8 +33,9 @@ def record_checkin(
         name: validation.require_int(value, name, minimum=1, maximum=5)
         for name, value in (("energy", energy), ("workload", workload), ("support", support))
     }
-    when = (
-        validation.parse_date(checked_on, "checked_on") if checked_on is not None else date.today()
+    when = validation.require_not_future(
+        validation.parse_date(checked_on, "checked_on") if checked_on is not None else date.today(),
+        "checked_on",
     )
     with store.write() as conn:
         staff = helpers.get_row(conn, "staff", staff_id)
@@ -198,10 +199,11 @@ def start_review(
     note: str = "",
 ) -> Record:
     actor = helpers.require_actor(actor)
-    when = (
+    when = validation.require_not_future(
         validation.parse_date(reviewed_on, "reviewed_on")
         if reviewed_on is not None
-        else date.today()
+        else date.today(),
+        "reviewed_on",
     )
     with store.write() as conn:
         helpers.check_ref(conn, "staff", reviewer_staff_id)
@@ -297,7 +299,9 @@ def decide_action(
     store: Store, actor: str, action_id: int, *, apply: bool, on: object = None
 ) -> Record:
     actor = helpers.require_actor(actor)
-    when = validation.parse_date(on, "on") if on is not None else date.today()
+    when = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         action = helpers.get_row(conn, "caseload_actions", action_id)
         if action["status"] != "proposed":

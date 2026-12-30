@@ -192,6 +192,7 @@ def transition_contract(
     actor, to_status, day, note = helpers.transition_inputs(
         actor, to_status, ("active", "notice_given", "ended"), on, note, "status/on/note"
     )
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         contract = helpers.get_row(conn, "supplier_contracts", contract_id)
         current = helpers.row_text(contract, "status")

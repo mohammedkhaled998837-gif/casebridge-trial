@@ -50,7 +50,9 @@ def _job_flags(
     else:
         job["owner_name"] = None
     runs = helpers.select_rows(
-        conn, "backup_runs WHERE job_id = ? ORDER BY started_on DESC, id DESC", (job_id,)
+        conn,
+        "backup_runs WHERE job_id = ? AND started_on <= ? ORDER BY started_on DESC, id DESC",
+        (job_id, day.isoformat()),
     )
     job["runs"] = runs
     job["run_count"] = len(runs)
@@ -75,11 +77,14 @@ def _job_flags(
             or entries.days_since(job, "last_success_on", day) > stale_after_days
         )
     tests = helpers.select_rows(
-        conn, "restore_tests WHERE job_id = ? ORDER BY tested_on DESC, id DESC", (job_id,)
+        conn,
+        "restore_tests WHERE job_id = ? AND tested_on <= ? ORDER BY tested_on DESC, id DESC",
+        (job_id, day.isoformat()),
     )
     job["restore_tests"] = tests
     passed = [t for t in tests if t["status"] == "passed"]
     job["last_passed_restore_on"] = passed[0]["tested_on"] if passed else None
+    job["last_restore_test_on"] = job["last_passed_restore_on"]
     interval = int(job["restore_test_interval_days"])
     job["restore_test_due"] = bool(
         job["status"] == "active"
@@ -199,7 +204,7 @@ def record_run(
     note: str = "",
 ) -> entries.Record:
     actor, started = helpers.actor_date(actor, started_on, "started_on")
-    if started > date.today():
+    if started > validation.today():
         raise ValidationError("started_on must not be in the future")
     status, size_bytes = helpers.choice_int(
         status, "status", RUN_STATUSES, size_bytes, "size_bytes", 0, 10**15
@@ -253,7 +258,7 @@ def record_restore_test(
     note: str = "",
 ) -> entries.Record:
     actor, tested = helpers.actor_date(actor, tested_on, "tested_on")
-    if tested > date.today():
+    if tested > validation.today():
         raise ValidationError("tested_on must not be in the future")
     status, duration_minutes = helpers.choice_int(
         status, "status", TEST_STATUSES, duration_minutes, "duration_minutes", 0, 1440

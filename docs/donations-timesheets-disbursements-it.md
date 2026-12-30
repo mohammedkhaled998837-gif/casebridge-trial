@@ -72,6 +72,11 @@ passwords or secrets.
   Outstanding amounts past their recovery date surface as overdue.
 - Write-offs (`disbursement-write-off`) need a supervisor/coordinator
   who is not the requester, with a recorded reason.
+- Each recovery and write-off is a dated movement, so an
+  `--as-of` report for an earlier month still shows that month
+  as it stood: a recovery or write-off dated in April does not
+  change March's recovered, written-off or outstanding totals,
+  and several partial recoveries each count from their own day.
 - Client expense claims (`expense-claim-submit`) reimburse travel,
   food, childcare and similar costs of taking part. Claims over
   2,500 cents need a receipt reference or a note. A claim linked to a

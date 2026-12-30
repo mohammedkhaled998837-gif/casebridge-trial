@@ -77,10 +77,11 @@ def sign_in(
         note_max_len=200,
     )
     note = validation.optional_text(note, "note")
-    signed_in = (
+    signed_in = validation.require_moment_not_future(
         validation.parse_datetime(signed_in_at, "signed_in_at")
         if signed_in_at is not None
-        else datetime.now(timezone.utc)
+        else datetime.now(timezone.utc),
+        "signed_in_at",
     )
     expected = (
         validation.parse_datetime(expected_out_at, "expected_out_at")
@@ -120,7 +121,9 @@ def sign_out(
     store: Store, actor: str, visit_id: int, *, at: object = None, note: str = ""
 ) -> Record:
     actor = helpers.require_actor(actor)
-    moment = validation.parse_datetime(at, "at") if at is not None else datetime.now(timezone.utc)
+    moment = validation.require_moment_not_future(
+        validation.parse_datetime(at, "at") if at is not None else datetime.now(timezone.utc), "at"
+    )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         visit = helpers.fetch_status(conn, "visitor_visits", visit_id, "on_site", "visitor visit")

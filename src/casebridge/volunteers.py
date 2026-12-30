@@ -122,7 +122,7 @@ def add_volunteer(
     status = validation.require_choice(status, "status", validation.VOLUNTEER_STATUSES)
     full_name = validation.require_text(full_name, "full_name")
     applied = validation.parse_date(applied_on, "applied_on")
-    if applied > date.today():
+    if applied > validation.today():
         raise ValidationError("applied_on is in the future")
     contact = validation.require_contact(contact) if contact else ""
     source = validation.optional_text(source, "source", max_len=200)
@@ -195,7 +195,7 @@ def transition_volunteer(
     """Move a volunteer along the pipeline, enforcing readiness gates."""
     actor = helpers.require_actor(actor)
     to_status = validation.require_choice(to_status, "to_status", validation.VOLUNTEER_STATUSES)
-    day = validation.parse_date(on, "on")
+    day = validation.require_not_future(validation.parse_date(on, "on"), "on")
     reason = validation.optional_text(reason, "reason")
     if to_status in ("exited", "rejected") and not reason:
         raise ValidationError(f"reason is required when a volunteer is {to_status}")
@@ -289,7 +289,7 @@ def record_supervision(
     if not outcome:
         raise ValidationError("outcome is a clinic record; state it, none is assumed")
     outcome = validation.require_choice(outcome, "outcome", validation.SUPERVISION_OUTCOMES)
-    if held > date.today():
+    if held > validation.today():
         raise ValidationError("held_on is in the future")
     note = validation.optional_text(note, "note")
     if next_due_on is not None and interval_days is not None:
@@ -366,7 +366,7 @@ def log_hours(
             )
         if worked.isoformat() < volunteer["applied_on"]:
             raise ValidationError("worked_on cannot be before applied_on")
-        if worked > date.today():
+        if worked > validation.today():
             raise ValidationError("worked_on is in the future")
         duplicate = conn.execute(
             "SELECT id FROM volunteer_hours WHERE volunteer_id = ?"

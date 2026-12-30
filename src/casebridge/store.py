@@ -16,7 +16,7 @@ from typing import Any, TypeVar, overload
 from .errors import ValidationError
 from .schema import MIGRATIONS
 
-SCHEMA_VERSION = 46
+SCHEMA_VERSION = 50
 
 # SQLite integers are signed 64-bit. A pasted record number with
 # extra digits overflows the bind and leaks as a raw OverflowError:
@@ -79,6 +79,36 @@ class _GuardedConnection(sqlite3.Connection):
         if factory is None:
             return super().cursor(_GuardedCursor)
         return super().cursor(factory)
+
+
+def private_file_mode_decision(mode: int | None, os_name: str | None = None) -> tuple[bool, str]:
+    """The one decision on a private file's permission mode.
+
+    Health reporting and the tests both ask here, so the rule is
+    stated once. On POSIX (Linux, macOS) the bits must be exactly
+    owner read/write, 0o600 -- never loosened. Windows has no POSIX
+    permission bits: chmod there always reports 0o666 for a writable
+    file (0o444 read-only) whatever the ACL says, and access comes
+    from the user account, so 0o600 means nothing there and must not
+    mark a healthy clinic degraded; the exact observable equivalent
+    of a private writable file is 0o666, and a read-only 0o444
+    still fails. Returns ``(acceptable, note)`` where the note is
+    the line health prints either way.
+    """
+    if mode is None:
+        return True, "no database file on disk; permissions do not apply"
+    if (os.name if os_name is None else os_name) == "posix":
+        if mode == 0o600:
+            return True, "database file mode 0o600 is owner-only"
+        return False, f"database file mode {oct(mode)} is not 0o600"
+    if mode == 0o666:
+        return True, (
+            "Windows has no POSIX file mode (reported 0o666); access comes from the user account"
+        )
+    return False, (
+        f"Windows file mode {oct(mode)} is not the writable 0o666; "
+        "access comes from the user account"
+    )
 
 
 class Store:

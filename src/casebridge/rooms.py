@@ -348,6 +348,9 @@ def resolve_booking(store: Store, actor: str, booking_id: int, *, outcome: str) 
             StateError,
             f"booking {booking_id} is {booking['status']}; cannot resolve",
         )
+        validation.require_moment_not_future(
+            datetime.fromisoformat(str(booking["starts_at"])), "starts_at"
+        )
         helpers.update_fields(conn, "room_bookings", booking_id, status=outcome)
         helpers.audit(conn, actor, "rooms.booking_resolve", "room_bookings", booking_id, outcome)
         return booking_detail(conn, booking_id)

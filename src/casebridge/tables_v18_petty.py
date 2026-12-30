@@ -23,7 +23,7 @@ petty_floats
   index idx_petty_floats(status, custodian_staff_id)
 petty_transactions private=description,receipt_ref,void_reason,note
   float_id>@petty_floats kind=spend category=other amount_cents#0 occurred_on! staff_id>@staff?
-    description= receipt_ref= status=recorded void_reason= note=
+    description= receipt_ref= status=recorded void_reason= voided_on note=
   index idx_petty_transactions(float_id, occurred_on)
 petty_reconciliations private=resolution_note,note
   float_id>@petty_floats counted_on! counted_cents#0 expected_cents#0 variance_cents#0

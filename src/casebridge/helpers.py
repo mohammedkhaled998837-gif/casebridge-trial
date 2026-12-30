@@ -146,13 +146,39 @@ def row_date(entry: Mapping[str, Any] | Row, field: str) -> date:
     return date.fromisoformat(str(entry[field]))
 
 
-def present_payment_as_of(item: Record, day: date) -> None:
-    """Present a reversed payment as it stood on ``day``.
+def present_payment_as_of(item: Record, day: date, undecided_status: str = "submitted") -> None:
+    """Present a payment row as it stood on ``day``.
 
     A payment reversed after the as-of day was still paid on that
     day, so an approved row whose payment day has passed and whose
-    reversal day has not reads as paid.
+    reversal day has not reads as paid. The other way round, a
+    payment (or a decision) dated after the as-of day had not
+    happened yet on that day: an April payment must not make the
+    March report read paid, so the row reads approved-unpaid then,
+    and undecided when the decision itself is still to come. A
+    decision reversed after the as-of day still stood on that
+    day, so the row reads with the reversed decision then; the
+    reversal is its own dated movement, not an erasure.
     """
+    reversal_after = bool(
+        item.get("decision_reversed_on") and row_date(item, "decision_reversed_on") > day
+    )
+    decision_stood = (
+        reversal_after
+        and bool(item.get("reversed_decision"))
+        and (
+            (
+                item["status"] == undecided_status
+                and item.get("decided_on")
+                and row_date(item, "decided_on") <= day
+            )
+            or (
+                item["status"] in ("approved", "rejected", "paid", "recovered")
+                and item.get("decided_on")
+                and row_date(item, "decided_on") > day
+            )
+        )
+    )
     if (
         item["status"] == "approved"
         and item.get("paid_on")
@@ -160,6 +186,28 @@ def present_payment_as_of(item: Record, day: date) -> None:
         and row_date(item, "paid_on") <= day < row_date(item, "payment_reversed_on")
     ):
         item["status"] = "paid"
+    if item.get("payment_reversed_on") and row_date(item, "payment_reversed_on") > day:
+        item["payment_reversed_on"] = None
+    if item.get("paid_on") and row_date(item, "paid_on") > day:
+        item["paid_on"] = None
+        if item["status"] in ("paid", "recovered"):
+            item["status"] = "approved"
+    if item.get("decided_on") and row_date(item, "decided_on") > day:
+        item["decided_on"] = None
+        if item["status"] in ("approved", "rejected", "paid", "recovered"):
+            item["status"] = undecided_status
+    if decision_stood:
+        item["status"] = item["reversed_decision"]
+    if reversal_after:
+        item["decision_reversed_on"] = None
+        item["reversed_decision"] = None
+    elif item.get("decision_reversed_on") and item["status"] == undecided_status:
+        # The reversal had happened by this day and no new decision
+        # stands, so the reversed decision no longer presents.
+        item["decided_on"] = None
+        for approver in ("approved_by_staff_id", "decided_by_staff_id"):
+            if approver in item:
+                item[approver] = None
 
 
 def _check_tail(tail: str) -> None:

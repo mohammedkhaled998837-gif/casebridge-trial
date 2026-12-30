@@ -159,6 +159,7 @@ def add_application(
     source: str = "",
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, applied_on, "applied_on")
+    validation.require_not_future(day, "applied_on")
     source = validation.optional_text(source, "source", max_len=200)
     with store.write() as conn:
         campaign = helpers.get_row(conn, "recruitment_campaigns", campaign_id)
@@ -221,6 +222,7 @@ def transition_application(
     actor, to_stage, day, note = helpers.transition_inputs(
         actor, to_stage, APPLICATION_STAGES, on, note, "to_stage/on/note"
     )
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         application = helpers.get_row(conn, "recruitment_applications", application_id)
         if to_stage not in STAGE_TRANSITIONS[str(application["stage"])]:
@@ -388,6 +390,9 @@ def complete_interview(
         interview = helpers.get_row(conn, "volunteer_interviews", interview_id)
         if interview["status"] != "scheduled":
             raise StateError(f"interview {interview_id} is already {interview['status']}")
+        validation.require_not_future(
+            validation.parse_date(interview["scheduled_on"], "scheduled_on"), "scheduled_on"
+        )
         helpers.update_fields(
             conn,
             "volunteer_interviews",
@@ -434,6 +439,10 @@ def transition_interview(
         interview = helpers.get_row(conn, "volunteer_interviews", interview_id)
         if interview["status"] != "scheduled":
             raise StateError(f"interview {interview_id} is already {interview['status']}")
+        if to_status == "no_show":
+            validation.require_not_future(
+                validation.parse_date(interview["scheduled_on"], "scheduled_on"), "scheduled_on"
+            )
         helpers.update_fields(conn, "volunteer_interviews", interview_id, "status", (to_status,))
         helpers.audit(
             conn,

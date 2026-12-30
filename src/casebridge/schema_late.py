@@ -32,7 +32,7 @@ grant_budgets private= no_register
   constraint UNIQUE (grant_id, category)
 grant_expenses private= no_register no_updated
   grant_id>@grants category! amount_cents# spent_on! description! approved_by>@staff?
-    voided#0 void_reason=
+    voided#0 void_reason= voided_on
   index idx_grant_expenses(grant_id, category, spent_on)
 feedback_surveys private= no_register
   title! programme_id>@programmes? issue_area status=draft opens_on closes_on

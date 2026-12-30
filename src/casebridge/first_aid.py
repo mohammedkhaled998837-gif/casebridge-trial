@@ -69,6 +69,8 @@ def add_equipment(
     location_detail = validation.optional_text(location_detail, "location_detail", max_len=300)
     note = validation.optional_text(note, "note")
     installed = validation.optional_date(installed_on, "installed_on")
+    if installed is not None:
+        validation.require_not_future(installed, "installed_on")
     pads = validation.optional_date(pads_expiry_on, "pads_expiry_on")
     battery = (
         validation.parse_date(battery_expiry_on, "battery_expiry_on")
@@ -184,6 +186,7 @@ def record_use(
 ) -> Record:
     """Record a use; the item then needs a restock before it is ready."""
     actor, day, note = helpers.actor_day_note(actor, used_on, "used_on", note)
+    validation.require_not_future(day, "used_on")
     with store.write() as conn:
         item = helpers.get_row(conn, "first_aid_equipment", equipment_id)
         if item["status"] == "retired":

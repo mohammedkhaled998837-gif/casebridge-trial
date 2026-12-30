@@ -85,6 +85,7 @@ def decide_review_item(
     actor, decision, day = helpers.choice_day_inputs(
         actor, decision, ("keep", "revoke"), on, "decision/on"
     )
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     if decision == "revoke" and not note:
         raise ValidationError("a revoke decision needs a note")
@@ -113,6 +114,7 @@ def resolve_review(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, ("completed", "cancelled"), on, "to_status/on"
     )
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     if to_status == "cancelled" and not note:
         raise ValidationError("cancelling an access review needs a note")
@@ -173,7 +175,9 @@ def deprovision_staff(
     audit-logged. Idempotent for a staff member with no live grants.
     """
     actor, reason = helpers.actor_text(actor, reason, "reason")
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         staff = helpers.get_row(conn, "staff", staff_id)
         rows = conn.execute(

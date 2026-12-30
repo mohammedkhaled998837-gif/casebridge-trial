@@ -122,6 +122,7 @@ def record_fill(
 ) -> Record:
     actor, fill_percent = helpers.actor_int(actor, fill_percent, "fill_percent", 0, 100)
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         waste_bin = helpers.get_row(conn, "waste_bins", bin_id)
         if waste_bin["status"] != "active":
@@ -227,6 +228,7 @@ def record_collection(
         certificate_ref,
         "outcome/on/certificate_ref:120",
     )
+    validation.require_not_future(day, "on")
     weight_grams = validation.require_int(
         weight_grams, "weight_grams", minimum=0, maximum=10_000_000
     )

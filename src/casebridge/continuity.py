@@ -54,7 +54,9 @@ def record_exercise(
     if outcome == "failed" and not findings_detail:
         raise ValidationError("a failed exercise requires findings")
     day = (
-        validation.parse_date(exercised_on, "exercised_on")
+        validation.require_not_future(
+            validation.parse_date(exercised_on, "exercised_on"), "exercised_on"
+        )
         if exercised_on is not None
         else date.today()
     )
@@ -126,6 +128,7 @@ def complete_action(
     store: Store, actor: str, action_id: int, *, completed_on: object = None, note: str = ""
 ) -> Record:
     actor, day, note = helpers.actor_day_note(actor, completed_on, "completed_on", note)
+    validation.require_not_future(day, "completed_on")
     with store.write() as conn:
         action = helpers.get_row(conn, "continuity_actions", action_id)
         if action["status"] != "open":

@@ -10,6 +10,7 @@ emits the same aggregate counts in Prometheus text exposition
 format for scraping by standard monitoring.
 """
 
+import os
 from collections.abc import Callable
 
 from . import __version__, errortracking
@@ -28,7 +29,7 @@ from .observability_logging import (
     resolve_log_level as resolve_log_level,
 )
 from .observability_tables import COUNTED_TABLES
-from .store import SCHEMA_VERSION, Store
+from .store import SCHEMA_VERSION, Store, private_file_mode_decision
 
 # Bespoke health counts before the equipment rounds, in report order.
 _BASE_COUNTS: tuple[DeclaredCount, ...] = (
@@ -161,10 +162,12 @@ def health(store: Store) -> Record:
         round_counts.update(count_fn(conn))
     is_memory = str(store.path) == ":memory:"
     file_mode: OptText = None
+    mode_value: int | None = None
     size_bytes: int | None = None
     if not is_memory and store.path.exists():
         stat = store.path.stat()
-        file_mode = oct(stat.st_mode & 0o777)
+        mode_value = stat.st_mode & 0o777
+        file_mode = oct(mode_value)
         size_bytes = stat.st_size
     problems: StrList = []
     if integrity != "ok":
@@ -173,8 +176,13 @@ def health(store: Store) -> Record:
         problems.append(f"{foreign_key_violations} foreign key violation(s)")
     if schema_version != SCHEMA_VERSION:
         problems.append(f"schema_version {schema_version} != expected {SCHEMA_VERSION}")
-    if file_mode is not None and file_mode != "0o600":
-        problems.append(f"database file mode {file_mode} is not 0o600")
+    # One decision, shared with the tests: 0o600 exactly on POSIX;
+    # on Windows the mode bits do not exist, access comes from the
+    # user account, and the note line below says so instead of
+    # marking every healthy Windows clinic degraded.
+    mode_ok, permissions_note = private_file_mode_decision(mode_value, os.name)
+    if not mode_ok:
+        problems.append(permissions_note)
     return {
         "status": "ok" if not problems else "degraded",
         "version": __version__,
@@ -185,6 +193,7 @@ def health(store: Store) -> Record:
         "database": str(store.path),
         "database_bytes": size_bytes,
         "database_mode": file_mode,
+        "database_permissions": permissions_note,
         "log_level": resolve_log_level(),
         **errortracking.status(),
         "counts": counts,

@@ -135,6 +135,7 @@ def approve_policy(
     """Approve an in-review policy; supersedes the active version of its code."""
     actor = helpers.require_actor(actor)
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     effective = (
         validation.parse_date(effective_on, "effective_on") if effective_on is not None else day
     )
@@ -189,6 +190,7 @@ def retire_policy(
     actor = helpers.require_actor(actor)
     reason = validation.require_text(reason, "reason", max_len=1000)
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         policy = helpers.get_row(conn, "policies", policy_id)
         if policy["status"] not in ("draft", "in_review", "active"):
@@ -208,6 +210,7 @@ def record_review(
     """Record a completed review of an active policy, setting the next due date."""
     actor = helpers.require_actor(actor)
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     review_due = validation.parse_date(review_due_on, "review_due_on")
     if review_due <= day:
         raise ValidationError("next review_due_on must be after the review date")
@@ -230,6 +233,7 @@ def acknowledge_policy(
 ) -> Record:
     actor = helpers.require_actor(actor)
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         policy = helpers.get_row(conn, "policies", policy_id)
         if policy["status"] != "active":

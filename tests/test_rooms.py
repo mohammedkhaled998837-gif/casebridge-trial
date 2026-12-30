@@ -231,11 +231,11 @@ def test_report_flags_non_confidential_client_meetings_and_no_shows(hub):
         ends="2027-02-01T11:00:00+00:00",
         attendees=2,
     )
-    done = book(hub, starts="2027-01-05T10:00:00+00:00", ends="2027-01-05T11:30:00+00:00")
+    done = book(hub, starts="2026-12-05T10:00:00+00:00", ends="2026-12-05T11:30:00+00:00")
     rooms.resolve_booking(hub["store"], ACTOR, done["id"], outcome="no_show")
-    report = rooms.rooms_report(hub["store"], as_of="2027-01-10", days=30)
+    report = rooms.rooms_report(hub["store"], as_of="2026-12-10", days=30)
     assert report["totals"]["no_shows_in_window"] == 1
     assert report["totals"]["booked_minutes_in_window"] == 0  # no-show holds no minutes
-    flagged = rooms.rooms_report(hub["store"], as_of="2027-01-20", days=30)
+    flagged = rooms.rooms_report(hub["store"], as_of="2026-12-20", days=30)
     assert [e["id"] for e in flagged["non_confidential_client_meetings"]] == [exposed["id"]]
     assert flagged["totals"]["rooms"] == 2

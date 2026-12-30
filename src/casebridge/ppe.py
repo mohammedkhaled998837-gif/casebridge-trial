@@ -154,7 +154,10 @@ def issue_item(
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
     quantity = validation.require_int(quantity, "quantity", minimum=1, maximum=100000)
-    day = validation.parse_date(issued_on, "issued_on") if issued_on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(issued_on, "issued_on") if issued_on is not None else date.today(),
+        "issued_on",
+    )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         item = helpers.get_row(conn, "ppe_items", item_id)
@@ -193,10 +196,11 @@ def return_item(
     actor = helpers.require_actor(actor)
     quantity = validation.require_int(quantity, "quantity", minimum=1, maximum=100000)
     condition = validation.require_choice(condition, "condition", CONDITIONS[1:])
-    day = (
+    day = validation.require_not_future(
         validation.parse_date(returned_on, "returned_on")
         if returned_on is not None
-        else date.today()
+        else date.today(),
+        "returned_on",
     )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
@@ -232,7 +236,9 @@ def write_off_issue(
     """Write off outstanding PPE as consumed/lost, shrinking total stock."""
     actor = helpers.require_actor(actor)
     note = validation.require_text(note, "note", max_len=500)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         issue = helpers.get_row(conn, "ppe_issues", issue_id)
         outstanding = int(issue["quantity"]) - int(issue["returned_quantity"])

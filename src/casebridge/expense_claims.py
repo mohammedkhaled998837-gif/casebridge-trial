@@ -190,11 +190,10 @@ def _disbursement_totals(items: list[Record]) -> Record:
         ),
         "recovered_cents": helpers.field_sum(items, "recovered_cents"),
         "outstanding_cents": helpers.field_sum(items, "outstanding_cents"),
-        "written_off_cents": sum(
-            int(i["amount_cents"]) - int(i["recovered_cents"])
-            for i in items
-            if i["status"] == "written_off"
-        ),
+        # The detail view already presents each item as of the
+        # report day, so a write-off dated after that day carries
+        # written_off_cents 0 here instead of rewriting the day.
+        "written_off_cents": helpers.field_sum(items, "written_off_cents"),
         "awaiting_decision_cents": sum(
             int(i["amount_cents"]) for i in items if i["status"] == "requested"
         ),
@@ -280,22 +279,32 @@ def _disbursements_report_body(store: Store, day: date) -> Record:
 disbursements_report = listing.report_maker(_disbursements_report_body)
 
 
-def reverse_expense_decision(store: Store, actor: str, claim_id: int, *, reason: str) -> Record:
-    """Undo an approve/reject back to submitted; reason audited."""
+def reverse_expense_decision(
+    store: Store, actor: str, claim_id: int, *, reason: str, on: object = None
+) -> Record:
+    """Undo an approve/reject back to submitted; reason audited.
+
+    The reversal is dated and the decision it reverses is kept, so
+    a report for a day before the reversal still shows the
+    decision that stood then instead of rewriting that month.
+    """
     actor, reason = helpers.actor_text(actor, reason, "reason", 1000)
+    day = validation.require_not_future(validation.as_of_day(on, "on"), "on")
     with store.write() as conn:
         claim = helpers.get_row(conn, "client_expense_claims", claim_id)
         if claim["status"] not in ("approved", "rejected"):
             raise RuleError(
                 f"expense claim {claim_id} is {claim['status']}; no decision to reverse"
             )
+        if claim["decided_on"] and day < date.fromisoformat(str(claim["decided_on"])):
+            raise ValidationError("decision reversal date cannot precede the decision date")
         helpers.update_fields(
             conn,
             "client_expense_claims",
             claim_id,
             status="submitted",
-            decided_by_staff_id=None,
-            decided_on=None,
+            decision_reversed_on=day.isoformat(),
+            reversed_decision=claim["status"],
             decision_note=reason,
         )
         helpers.audit(

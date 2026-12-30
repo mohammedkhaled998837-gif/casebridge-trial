@@ -539,8 +539,15 @@ def _validate_header(entity: str, fieldnames: Sequence[str] | None) -> StrList:
     # must not fail on it. It is ignored, never trusted as identity.
     unknown = sorted(set(header) - set(required) - set(optional) - {"id"})
     if unknown:
+        # A damaged header may carry invisible characters (a NUL from
+        # a binary copy saved as CSV); name them by code point, never
+        # echo the raw character into the message or the terminal.
+        shown = [
+            "".join(char if char.isprintable() else f"(U+{ord(char):04X})" for char in name)
+            for name in unknown
+        ]
         raise ValidationError(
-            f"line 1 (header): unknown column(s) {', '.join(unknown)}; "
+            f"line 1 (header): unknown column(s) {', '.join(shown)}; "
             "remove or rename them to match the documented columns"
         )
     missing = [name for name in required if name not in header]

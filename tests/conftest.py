@@ -1,14 +1,61 @@
+import inspect
 import os
 import shutil
+import stat
 import threading
+from datetime import date
 from pathlib import Path
 
 import pytest
 
-from casebridge import intakes, settings
-from casebridge.store import Store
+from casebridge import intakes, settings, validation
+from casebridge.store import Store, private_file_mode_decision
 
 ACTOR = "coordinator"
+
+# Old scenario tests write happened events in 2027 (the last is in
+# 2027); pinning the program's one today() just after them keeps
+# those scenarios recording what they wrote. Dates in 2028 and
+# later in the tests are plans and expiries, which must stay in
+# the future, so the pin stops at 2028-01-01. Tests whose name or
+# file says "future" are the future-rejection tests themselves:
+# they run on the real today, unpinned.
+PINNED_TODAY = date(2028, 1, 1)
+
+
+@pytest.fixture(autouse=True)
+def pin_today(request, monkeypatch):
+    try:
+        source = inspect.getsource(request.function)
+    except (OSError, TypeError):
+        source = ""
+    if (
+        "future" in request.node.name
+        or "future" in request.node.path.name
+        or "future" in source.lower()
+    ):
+        yield
+        return
+    monkeypatch.setattr(validation, "today", lambda: PINNED_TODAY)
+    yield
+
+
+def assert_private_file_mode(path):
+    """Assert a private file's mode exactly, in the platform's terms.
+
+    On POSIX the permission bits must be owner read/write only
+    (0o600), asserted exactly and never loosened. Windows has no
+    POSIX permission bits: ``st_mode`` there only reports the
+    read-only flag (0o666 for a writable file, 0o444 for read-only)
+    and access is governed by ACLs, so the exact observable
+    equivalent of a private writable file is 0o666 -- a read-only
+    0o444 still fails.
+    """
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    # The same one decision health reporting asks; no second rule here.
+    acceptable, note = private_file_mode_decision(mode)
+    assert acceptable, note
+
 
 # The test clinic's own published choices, entered explicitly like a
 # real clinic's choices file; the program invents none of these.

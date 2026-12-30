@@ -101,9 +101,19 @@ def collect_figures(store: Store, actor: str, pack_id: object) -> Record:
             "grant_spend_cents": (
                 "Grant spend in period",
                 count(
-                    "SELECT COALESCE(SUM(amount_cents), 0) FROM grant_expenses"
-                    " WHERE grant_id = ? AND voided = 0 AND spent_on BETWEEN ? AND ?",
-                    (pack["grant_id"], start, end),
+                    # Spend lands in its spent month and the void
+                    # lands as a negative in its void month, so a
+                    # March expense voided in April keeps March
+                    # spent and shows -amount in April. A legacy
+                    # void with no recorded day stays out entirely.
+                    "SELECT COALESCE(SUM("
+                    " CASE WHEN spent_on BETWEEN ? AND ?"
+                    " AND NOT (voided = 1 AND voided_on IS NULL)"
+                    " THEN amount_cents ELSE 0 END"
+                    " - CASE WHEN voided_on BETWEEN ? AND ?"
+                    " THEN amount_cents ELSE 0 END), 0)"
+                    " FROM grant_expenses WHERE grant_id = ?",
+                    (start, end, start, end, pack["grant_id"]),
                 ),
                 "cents",
             ),
@@ -163,6 +173,7 @@ def verify_figure(
     store: Store, actor: str, figure_id: object, *, verified_by_staff_id: object, on: object = None
 ) -> Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         row = helpers.get_row(conn, "funder_report_figures", figure_id)
         pack = helpers.get_row(conn, "funder_report_packs", helpers.row_int(row, "pack_id"))
@@ -204,6 +215,7 @@ def add_query(
 ) -> Record:
     actor, text = helpers.actor_text(actor, question, "question")
     raised = validation.optional_date(raised_on, "raised_on") or date.today()
+    validation.require_not_future(raised, "raised_on")
     due = validation.optional_date(due_on, "due_on")
     if due and due < raised:
         raise RuleError("query due_on is before raised_on")
@@ -233,6 +245,7 @@ def transition_query(
     actor, status = helpers.actor_choice(actor, to_status, "status", QUERY_STATUSES)
     resp = validation.optional_text(response, "response")
     day = validation.optional_date(on, "on") or date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         row = helpers.get_row(conn, "funder_report_queries", query_id)
         current = helpers.row_text(row, "status")

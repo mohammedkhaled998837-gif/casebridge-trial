@@ -186,6 +186,7 @@ def book_session(
 ) -> Record:
     """Book a seat, or waitlist when the session is full."""
     actor, booked = helpers.actor_date(actor, booked_on, "booked_on")
+    validation.require_not_future(booked, "booked_on")
     with store.write() as conn:
         session = _require_scheduled(conn, session_id)
         person = helpers.get_row(conn, "persons", person_id)
@@ -286,6 +287,10 @@ def resolve_booking(
             raise StateError(f"booking {booking_id} is already {booking['status']}")
         if outcome in ("attended", "no_show") and booking["status"] != "booked":
             raise StateError(f"booking {booking_id} is waitlisted; it cannot be {outcome}")
+        if outcome in ("attended", "no_show"):
+            session_row = helpers.get_row(conn, "clinic_sessions", booking["session_id"])
+            starts, _ends = session_times(session_row)
+            validation.require_moment_not_future(starts, "starts_at")
         was_booked = booking["status"] == "booked"
         helpers.update_fields(
             conn,
@@ -325,7 +330,9 @@ def complete_session(store: Store, actor: str, session_id: int) -> Record:
     """Complete once every booked seat has an attendance outcome."""
     actor = helpers.require_actor(actor)
     with store.write() as conn:
-        _require_scheduled(conn, session_id)
+        session = _require_scheduled(conn, session_id)
+        starts, _ends = session_times(session)
+        validation.require_moment_not_future(starts, "starts_at")
         unresolved = helpers.row_count(
             conn, "session_bookings WHERE session_id = ? AND status = 'booked'", (session_id,)
         )

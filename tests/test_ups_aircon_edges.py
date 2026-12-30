@@ -375,7 +375,7 @@ def test_ups_aircon_attention_health_exports(clinic):
     assert ("medium", "aircon_units") in areas
     assert ("high", "automatic_doors") in areas
     health = observability.health(store)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["ups_units_not_ready"] == 1
     assert health["intruder_alarms_out_of_service"] == 1
     assert health["aircon_poor_cooling"] == 1

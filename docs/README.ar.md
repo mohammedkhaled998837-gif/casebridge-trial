@@ -140,6 +140,21 @@ casebridge --db clinic.db --actor "Ana Ruiz" document-verify 1 --verified-by 1
 casebridge --db clinic.db --actor "Ana Ruiz" appointment-book --person-id 1 --staff-id 1 --matter-id 1 --starts-at 2026-01-07T10:00:00+02:00 --ends-at 2026-01-07T11:00:00+02:00 --purpose "Housing advice session" --max-appointment-hours 4
 ```
 
+نفس الملف يحتاج رسوم تقديم للمحكمة تُدفع اليوم. الرقم الصريح `75` يعني
+75.00 وحدة كاملة ويُخزن 7500 وحدة صغرى؛ عضو الفريق الثاني يعتمده
+(أبدًا ليس الطالب نفسه) ثم يُدفع:
+
+```bash
+casebridge --db clinic.db --actor "Ana Ruiz" disbursement-request --matter-id 1 --description "Court filing fee" --amount-cents 75 --requested-by-staff-id 1 --category court_fee --incurred-on 2026-01-06
+casebridge --db clinic.db --actor "Omar Adel" disbursement-decide 1 --decision approved --decided-by-staff-id 2 --on 2026-01-06 --choices-file clinic-choices.json
+casebridge --db clinic.db --actor "Ana Ruiz" disbursement-pay 1 --on 2026-01-06
+casebridge --db clinic.db --actor "Ana Ruiz" report-disbursements --as-of 2026-01-06
+```
+
+النتيجة المتوقعة: `amount_cents=7500` ثم `status=paid`، والتقرير يعرض
+`disbursements=1` و`committed_cents=7500` و`paid_cents=7500`
+و`outstanding_cents=7500` (دُفع ولم يُسترد منه شيء بعد).
+
 وقت المقابلة لازم يشمل فرق توقيت العيادة عن UTC. المثال يستخدم `+02:00`؛
 استخدم فرق توقيت عيادتك أنت. لو نسيته، رسالة الخطأ تعرض مثالًا كاملًا
 للصيغة بدل رفض غامض.
@@ -168,12 +183,12 @@ casebridge --db clinic.db --country "United Kingdom" health
 
 قبل التشغيل احسب بنفسك: فريق 2، أشخاص 3 (Sam وYoussef ثم Mona بعد
 الإصلاح)، طلبات 2، طرف مقابل 1، ملفات 1، مواعيد نهائية 1، مقابلات 1،
-مستندات 4 (واحد تم التحقق منه و3 ما زالت مطلوبة). مجموع الكيانات
-= 2+3+2+1+1+1+1+4 = 15. النسخة الاحتياطية تحمل أيضًا علامة
+مستندات 4 (واحد تم التحقق منه و3 ما زالت مطلوبة)، مصروفات 1. مجموع
+الكيانات = 2+3+2+1+1+1+1+4+1 = 16. النسخة الاحتياطية تحمل أيضًا علامة
 `applied_import_files` واحدة لكل ملف استُورد في اليوم (الفريق، الأشخاص،
 الأشخاص بعد الإصلاح، الطلبات، الطلبات بعد الإصلاح = 5)، فمجموع النسخة
-= 15 + 5 = 20. قارنها بأعداد `export` وبمخرجات `import`
-(`total_rows=20` تظهر في الاستيراد) وبـ`report-summary` و`health`؛ أي اختلاف يعني وقف
+= 16 + 5 = 21. قارنها بأعداد `export` وبمخرجات `import`
+(`total_rows=21` تظهر في الاستيراد) وبـ`report-summary` و`health`؛ أي اختلاف يعني وقف
 اليوم والتحقيق، لا قبول الرقم كما هو.
 
 ### صيغ الملفات والتواريخ ومصادرها

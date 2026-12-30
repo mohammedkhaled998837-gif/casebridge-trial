@@ -230,6 +230,9 @@ def complete_booking(
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         booking = helpers.get_row(conn, "vehicle_bookings", booking_id)
+        validation.require_moment_not_future(
+            validation.parse_datetime(booking["starts_at"], "starts_at"), "starts_at"
+        )
         if booking["status"] != "booked":
             raise StateError(f"vehicle booking {booking_id} is {booking['status']}")
         vehicle = helpers.get_row(conn, "pool_vehicles", int(booking["vehicle_id"]))
@@ -285,6 +288,7 @@ def report_defect(
     severity = validation.require_choice(severity, "severity", DEFECT_SEVERITIES)
     description = validation.require_text(description, "description", max_len=1000)
     day = validation.parse_date(reported_on, "reported_on") if reported_on else date.today()
+    validation.require_not_future(day, "reported_on")
     with store.write() as conn:
         vehicle = helpers.get_row(conn, "pool_vehicles", vehicle_id)
         if vehicle["status"] == "retired":
@@ -315,6 +319,7 @@ def resolve_defect(
     actor = helpers.require_actor(actor)
     resolution_note = validation.require_text(resolution_note, "resolution_note", max_len=1000)
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         defect = helpers.get_row(conn, "vehicle_defects", defect_id)
         if defect["status"] != "open":

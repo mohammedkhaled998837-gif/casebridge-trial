@@ -63,6 +63,7 @@ def _render(value: object, as_json: bool) -> str:
             "database",
             "database_bytes",
             "database_mode",
+            "database_permissions",
             "log_level",
             "error_tracking",
             "counts",

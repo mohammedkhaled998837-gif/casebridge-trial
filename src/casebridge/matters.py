@@ -54,6 +54,7 @@ def create_matter_for_intake(
     opened_on: date,
     lead_staff_id: int | None,
 ) -> entries.Record:
+    validation.require_not_future(opened_on, "opened_on")
     if lead_staff_id is not None:
         _check_lead(conn, lead_staff_id)
     cur = conn.execute(
@@ -189,6 +190,7 @@ def close_matter(
     unless ``force_reason`` records why closing anyway is correct.
     """
     actor, closed = helpers.actor_date(actor, closed_on, "closed_on")
+    validation.require_not_future(closed, "closed_on")
     reason = validation.require_text(reason, "reason", max_len=1000)
     force_reason = validation.optional_text(force_reason, "force_reason")
     if outcome_code:
@@ -245,7 +247,9 @@ def record_outcome(
     actor, outcome_code = helpers.actor_choice(
         actor, outcome_code, "outcome_code", validation.OUTCOME_CODES
     )
-    recorded = validation.parse_date(recorded_on, "recorded_on")
+    recorded = validation.require_not_future(
+        validation.parse_date(recorded_on, "recorded_on"), "recorded_on"
+    )
     with store.write() as conn:
         matter = helpers.get_row(conn, "matters", matter_id)
         if matter["status"] != "closed":
@@ -298,7 +302,9 @@ def update_matter(
         )
         opened = matter["opened_on"]
         if opened_on:
-            opened_date = validation.parse_date(opened_on, "opened_on")
+            opened_date = validation.require_not_future(
+                validation.parse_date(opened_on, "opened_on"), "opened_on"
+            )
             if matter["closed_on"] and opened_date.isoformat() > str(matter["closed_on"]):
                 raise RuleError("opened_on cannot be after closed_on")
             opened = opened_date.isoformat()

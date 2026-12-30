@@ -207,6 +207,7 @@ def complete_task(
     evidence_note: str = "",
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     evidence_note = validation.optional_text(evidence_note, "evidence_note")
     with store.write() as conn:
         task = helpers.fetch_status(conn, "onboarding_tasks", task_id, "pending", "onboarding task")
@@ -300,6 +301,7 @@ def complete_review(
     actor, outcome, held = helpers.choice_day_inputs(
         actor, outcome, REVIEW_OUTCOMES, held_on, "outcome/held_on"
     )
+    validation.require_not_future(held, "held_on")
     summary = validation.optional_text(summary, "summary", max_len=2000)
     with store.write() as conn:
         review = helpers.fetch_status(
@@ -352,6 +354,7 @@ def complete_onboarding(
     store: Store, actor: str, case_id: int, *, on: object = None, outcome_note: str = ""
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     outcome_note = validation.optional_text(outcome_note, "outcome_note")
     with store.write() as conn:
         _open_case(conn, case_id)
@@ -378,6 +381,7 @@ def withdraw_onboarding(
 ) -> entries.Record:
     actor, reason = helpers.actor_text(actor, reason, "reason")
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         _open_case(conn, case_id)
         helpers.update_fields(

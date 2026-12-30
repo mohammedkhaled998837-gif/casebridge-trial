@@ -82,6 +82,7 @@ def add_item(
     subject = validation.require_text(subject, "subject")
     reference = validation.optional_text(reference, "reference", max_len=120)
     day = validation.parse_date(item_on, "item_on") if item_on is not None else date.today()
+    validation.require_not_future(day, "item_on")
     due = (
         validation.parse_date(response_due_on, "response_due_on")
         if response_due_on is not None
@@ -160,6 +161,7 @@ def transition_item(
     actor, to_status, day, response_note = helpers.transition_inputs(
         actor, to_status, STATUSES, on, response_note, "status/on/response_note"
     )
+    validation.require_not_future(day, "on")
     due = (
         validation.parse_date(response_due_on, "response_due_on")
         if response_due_on is not None

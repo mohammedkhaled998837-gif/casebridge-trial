@@ -2,9 +2,9 @@
 
 import json
 import os
-import stat
 
-from conftest import ACTOR, make_matter
+import pytest
+from conftest import ACTOR, assert_private_file_mode, make_matter
 
 from casebridge import observability
 from casebridge.cli import main
@@ -15,7 +15,7 @@ def test_health_reports_ok_with_aggregate_counts(clinic):
     result = observability.health(clinic["store"])
     assert result["status"] == "ok"
     assert result["integrity"] == "ok"
-    assert result["schema_version"] == result["expected_schema_version"] == 46
+    assert result["schema_version"] == result["expected_schema_version"] == 50
     assert result["counts"]["matters"] == 1
     assert result["counts"]["persons"] == 1
     assert result["problems"] == []
@@ -23,6 +23,11 @@ def test_health_reports_ok_with_aggregate_counts(clinic):
     assert "Sam Lee" not in json.dumps(result)
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="chmod cannot make a file world-readable where POSIX "
+    "permission bits do not exist (Windows uses ACLs)",
+)
 def test_health_flags_world_readable_database(clinic, tmp_path):
     path = clinic["store"].path
     os.chmod(path, 0o644)
@@ -32,7 +37,7 @@ def test_health_flags_world_readable_database(clinic, tmp_path):
         assert any("0o600" in problem for problem in result["problems"])
     finally:
         os.chmod(path, 0o600)
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert_private_file_mode(path)
 
 
 def test_log_level_resolution(monkeypatch):

@@ -70,6 +70,7 @@ def implement_decision(
     store: Store, actor: str, decision_id: int, *, implemented_on: object, note: str = ""
 ) -> entries.Record:
     actor, implemented = helpers.actor_date(actor, implemented_on, "implemented_on")
+    validation.require_not_future(implemented, "implemented_on")
     with store.write() as conn:
         helpers.fetch_status(conn, "governance_decisions", decision_id, "approved", "decision")
         helpers.update_fields(

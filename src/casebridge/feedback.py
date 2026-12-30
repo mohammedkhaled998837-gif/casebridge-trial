@@ -101,6 +101,7 @@ def transition_survey(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, SURVEY_STATUSES, on, "to_status/on"
     )
+    validation.require_not_future(day, "on")
     allowed = helpers.transitions("draft>open,closed;open>closed;closed>")
     with store.write() as conn:
         survey = helpers.get_row(conn, "feedback_surveys", survey_id)
@@ -152,7 +153,9 @@ def add_response(
     comment: str = "",
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
-    submitted = validation.parse_date(submitted_on, "submitted_on")
+    submitted = validation.require_not_future(
+        validation.parse_date(submitted_on, "submitted_on"), "submitted_on"
+    )
     ratings = {
         "overall": _rating(overall, "overall", required=True),
         "access": _rating(access, "access", required=False),

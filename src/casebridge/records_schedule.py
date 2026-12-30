@@ -31,6 +31,7 @@ def start_schedule_review(
     note: str = "",
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, reviewed_on, "reviewed_on")
+    validation.require_not_future(day, "reviewed_on")
     next_day = (
         validation.parse_date(next_review_on, "next_review_on")
         if next_review_on is not None
@@ -149,6 +150,7 @@ def complete_schedule_review(
 ) -> entries.Record:
     """Apply keep/amend/retire decisions; every active policy needs one."""
     actor, day = helpers.actor_day(actor, completed_on, "completed_on")
+    validation.require_not_future(day, "completed_on")
     with store.write() as conn:
         review = helpers.get_row(conn, "schedule_reviews", review_id)
         if review["status"] != "open":
@@ -323,6 +325,7 @@ def approve_batch(
     method: str = "",
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, approved_on, "approved_on")
+    validation.require_not_future(day, "approved_on")
     method = validation.optional_text(method, "method")
     with store.write() as conn:
         batch = helpers.get_row(conn, "destruction_batches", batch_id)
@@ -365,6 +368,7 @@ def complete_batch(
 ) -> entries.Record:
     """Destroy every pending item, log it, and issue the certificate."""
     actor, day = helpers.actor_day(actor, completed_on, "completed_on")
+    validation.require_not_future(day, "completed_on")
     with store.write() as conn:
         batch = helpers.get_row(conn, "destruction_batches", batch_id)
         if batch["status"] != "approved":

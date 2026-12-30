@@ -16,11 +16,11 @@ def test_adjustment_lifecycle(clinic):
         kind="document_format",
         detail="large print 18pt",
         person_id=person["id"],
-        requested_on="2026-12-01",
+        requested_on="2025-12-01",
     )
     assert adjustment["subject_kind"] == "person"
     agreed = access_adjustments.decide_adjustment(
-        store, ACTOR, adjustment["id"], outcome="agreed", review_on="2027-06-01", on="2026-12-02"
+        store, ACTOR, adjustment["id"], outcome="agreed", review_on="2026-06-01", on="2025-12-02"
     )
     assert agreed["status"] == "agreed"
     reviewed = access_adjustments.review_adjustment(
@@ -29,21 +29,21 @@ def test_adjustment_lifecycle(clinic):
         adjustment["id"],
         reviewed_by_staff_id=clinic["supervisor"]["id"],
         outcome="continue",
-        next_review_on="2027-12-01",
-        on="2027-05-20",
+        next_review_on="2026-12-01",
+        on="2026-05-20",
     )
     assert reviewed["reviews"] == 1
-    assert reviewed["review_on"] == "2027-12-01"
+    assert reviewed["review_on"] == "2026-12-01"
     ended = access_adjustments.review_adjustment(
         store,
         ACTOR,
         adjustment["id"],
         reviewed_by_staff_id=clinic["supervisor"]["id"],
         outcome="end",
-        on="2027-11-01",
+        on="2026-11-01",
     )
     assert ended["status"] == "ended"
-    report = access_adjustments.adjustments_report(store, as_of="2027-11-02")
+    report = access_adjustments.adjustments_report(store, as_of="2026-11-02")
     assert "large print" not in str(report)
     assert report["totals"]["ended"] == 1
 

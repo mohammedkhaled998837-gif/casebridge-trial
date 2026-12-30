@@ -22,9 +22,36 @@ OPEN_STATUSES = ("pending", "in_progress", "submitted")
 DONE_STATUSES = ("verified", "waived")
 
 
+def _status_as_of(milestone: entries.Record, day: date) -> str:
+    """The status the milestone had on ``day``, from its dated steps.
+
+    A submission or verification dated after the day had not
+    happened yet on that day, so an earlier report must not count
+    it: a milestone verified in April was only submitted (or still
+    pending) in March. Steps with no recorded day (waive, missed,
+    start) keep their current status; their day is not invented.
+    """
+    status = str(milestone["status"])
+    if status == "verified" and milestone["verified_on"]:
+        if str(milestone["verified_on"]) > day.isoformat():
+            status = "submitted"
+    if status == "submitted" and milestone["submitted_on"]:
+        if str(milestone["submitted_on"]) > day.isoformat():
+            status = "pending"
+    return status
+
+
 def _milestone_flags(
     conn: entries.Conn, milestone: entries.Record, day: date, milestone_id: int
 ) -> None:
+    milestone["status"] = _status_as_of(milestone, day)
+    if milestone["submitted_on"] and str(milestone["submitted_on"]) > day.isoformat():
+        milestone["submitted_on"] = None
+        milestone["submitted_by_staff_id"] = None
+        milestone["evidence_ref"] = None
+    if milestone["verified_on"] and str(milestone["verified_on"]) > day.isoformat():
+        milestone["verified_on"] = None
+        milestone["verified_by_staff_id"] = None
     milestone["overdue"] = bool(
         milestone["status"] in OPEN_STATUSES
         and milestone["due_on"]
@@ -32,8 +59,10 @@ def _milestone_flags(
     )
     blocked_by = None
     if milestone["depends_on_id"]:
-        dependency = helpers.get_row(conn, "grant_milestones", int(milestone["depends_on_id"]))
-        if dependency["status"] not in DONE_STATUSES:
+        dependency = helpers.row_dict(
+            helpers.get_row(conn, "grant_milestones", int(milestone["depends_on_id"]))
+        )
+        if _status_as_of(dependency, day) not in DONE_STATUSES:
             blocked_by = int(dependency["id"])
     milestone["blocked_by"] = blocked_by
 

@@ -1,6 +1,6 @@
 """equality language integration edges: attention, health, metrics, CSV."""
 
-from conftest import CHOICES
+from conftest import CHOICES, assert_private_file_mode
 
 from casebridge import (
     attention,
@@ -48,7 +48,7 @@ def test_attention_surfaces_equality_language_items(clinic):
 def test_health_and_metrics_equality_language(clinic):
     store = clinic["store"]
     health = observability.health(store)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["counts"]["equality_profiles"] == 0
     assert health["open_funder_packs"] == 0
     # Premises and volunteer overdue checks are separate counters.
@@ -66,7 +66,7 @@ def test_csv_equality_language_registers_and_no_equality_profiles(clinic, tmp_pa
     target = tmp_path / "actions.csv"
     result = csv_import.write_csv_export(store, "equality_actions", target)
     assert result["rows"] == 1
-    assert oct(target.stat().st_mode & 0o777) == "0o600"
+    assert_private_file_mode(target)
     for entity in (
         "language_provisions",
         "language_materials",

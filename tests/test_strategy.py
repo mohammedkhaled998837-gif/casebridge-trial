@@ -21,8 +21,8 @@ def test_plan_lifecycle_requires_objective_and_single_active(store):
     with pytest.raises(RuleError):
         strategy.transition_plan(store, ACTOR, plan["id"], "active")
     strategy.add_objective(store, ACTOR, plan_id=plan["id"], title="Cut wait times")
-    active = strategy.transition_plan(store, ACTOR, plan["id"], "active", on="2027-01-15")
-    assert active["approved_on"] == "2027-01-15"
+    active = strategy.transition_plan(store, ACTOR, plan["id"], "active", on="2026-12-15")
+    assert active["approved_on"] == "2026-12-15"
     other = make_plan(store)
     strategy.add_objective(store, ACTOR, plan_id=other["id"], title="Other")
     with pytest.raises(RuleError):
@@ -73,16 +73,16 @@ def test_kpi_attainment_both_directions_and_overlap(store):
         store,
         ACTOR,
         kpi_id=higher["id"],
-        period_start="2027-01-01",
-        period_end="2027-03-31",
+        period_start="2026-01-01",
+        period_end="2026-03-31",
         value=85,
     )
     strategy.record_measurement(
         store,
         ACTOR,
         kpi_id=lower["id"],
-        period_start="2027-01-01",
-        period_end="2027-03-31",
+        period_start="2026-01-01",
+        period_end="2026-03-31",
         value=20,
     )
     views = {k["name"]: k for k in strategy.list_kpis(store)}
@@ -95,8 +95,8 @@ def test_kpi_attainment_both_directions_and_overlap(store):
             store,
             ACTOR,
             kpi_id=higher["id"],
-            period_start="2027-03-01",
-            period_end="2027-05-31",
+            period_start="2026-03-01",
+            period_end="2026-05-31",
             value=90,
         )
     strategy.retire_kpi(store, ACTOR, higher["id"])
@@ -105,8 +105,8 @@ def test_kpi_attainment_both_directions_and_overlap(store):
             store,
             ACTOR,
             kpi_id=higher["id"],
-            period_start="2027-04-01",
-            period_end="2027-06-30",
+            period_start="2026-04-01",
+            period_end="2026-06-30",
             value=90,
         )
 

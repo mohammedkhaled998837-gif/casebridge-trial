@@ -49,17 +49,56 @@ def _open_count(conn: Conn, member_id: int, statuses: tuple[str, ...]) -> int:
     )
 
 
-def member_detail(conn: Conn, member_id: int) -> Record:
+def _placement_status_as_of(placement: Record, day: date) -> str | None:
+    """The placement's status on ``day``, or None if not yet offered.
+
+    Each step counts from its own recorded day: an offer answered
+    after the day was still only offered on it, and a placement
+    completed after the day was still accepted work on it, so a
+    past-day report keeps that day's panel instead of today's.
+    """
+    if str(placement["offered_on"]) > day.isoformat():
+        return None
+    responded = placement["responded_on"]
+    if responded is None or str(responded) > day.isoformat():
+        return "offered"
+    completed = placement["completed_on"]
+    if str(placement["status"]) == "completed" and (
+        completed is None or str(completed) > day.isoformat()
+    ):
+        return "accepted"
+    return str(placement["status"])
+
+
+def member_detail(conn: Conn, member_id: int, *, as_of: date | None = None) -> Record:
     member = helpers.row_dict(helpers.get_row(conn, "probono_members", member_id))
-    counts = helpers.group_counts(
-        conn, "status", "probono_placements WHERE member_id = ?", (member_id,)
-    )
-    hours = helpers.sum_rows(
-        conn,
-        "hours_minutes",
-        "probono_placements WHERE member_id = ? AND status = 'completed'",
-        (member_id,),
-    )
+    if as_of is None:
+        counts = helpers.group_counts(
+            conn, "status", "probono_placements WHERE member_id = ?", (member_id,)
+        )
+        hours = helpers.sum_rows(
+            conn,
+            "hours_minutes",
+            "probono_placements WHERE member_id = ? AND status = 'completed'",
+            (member_id,),
+        )
+    else:
+        counts = {}
+        hours = 0
+        placements = helpers.select_rows(
+            conn, "probono_placements WHERE member_id = ?", (member_id,)
+        )
+        for placement in placements:
+            status = _placement_status_as_of(placement, as_of)
+            if status is None:
+                continue
+            counts[status] = counts.get(status, 0) + 1
+            if status == "completed":
+                hours += int(placement["hours_minutes"])
+        if member["left_on"] is not None and str(member["left_on"]) > as_of.isoformat():
+            # They had not left yet on the report day.
+            member["status"] = "active"
+            member["left_on"] = None
     member["placement_counts"] = {s: counts.get(s, 0) for s in PLACEMENT_STATUSES}
     member["open_placements"] = counts.get("offered", 0) + counts.get("accepted", 0)
     member["remaining_capacity"] = max(0, int(member["capacity"]) - member["open_placements"])
@@ -92,6 +131,8 @@ def add_member(
     langs = validation.parse_languages(languages)
     capacity = validation.require_int(capacity, "capacity", minimum=1, maximum=100)
     joined = validation.parse_date(joined_on, "joined_on") if joined_on is not None else None
+    if joined is not None:
+        validation.require_not_future(joined, "joined_on")
     exclusions = validation.optional_text(exclusions, "exclusions")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
@@ -134,6 +175,7 @@ def transition_member(
     actor = helpers.require_actor(actor)
     to_status = validation.require_choice(to_status, "status", MEMBER_STATUSES)
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         member = helpers.get_row(conn, "probono_members", member_id)
         if member["status"] == to_status:
@@ -250,6 +292,7 @@ def offer_placement(
     offered = (
         validation.parse_date(offered_on, "offered_on") if offered_on is not None else date.today()
     )
+    validation.require_not_future(offered, "offered_on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         member = member_detail(conn, member_id)
@@ -312,6 +355,7 @@ def resolve_placement(
     actor, to_status, day, decline_reason = helpers.transition_inputs(
         actor, to_status, PLACEMENT_STATUSES, on, decline_reason, "status/on/decline_reason:500"
     )
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     if hours_minutes is not None:
         hours_minutes = validation.require_int(
@@ -384,16 +428,28 @@ def probono_report(store: Store, *, as_of: object = None, stale_offer_days: int 
             stale_offer_days, "stale_offer_days", minimum=0, maximum=3650
         )
     day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
-    members = list_members(store)
+    members = [
+        member_detail(store.conn, int(row["id"]), as_of=day)
+        for row in helpers.select_rows(
+            store.conn,
+            "probono_members WHERE joined_on IS NULL OR joined_on <= ? ORDER BY full_name, id",
+            (day.isoformat(),),
+        )
+    ]
     stale: list[Record] = []
     if stale_offer_days is not None:
         stale_before = (day - timedelta(days=stale_offer_days)).isoformat()
-        stale = helpers.select_rows(
-            store.conn,
-            "probono_placements WHERE status = 'offered' AND offered_on < ?"
-            " ORDER BY offered_on, id",
-            (stale_before,),
-        )
+        stale = [
+            placement
+            for placement in helpers.select_rows(
+                store.conn,
+                "probono_placements WHERE offered_on < ? ORDER BY offered_on, id",
+                (stale_before,),
+            )
+            if _placement_status_as_of(placement, day) == "offered"
+        ]
+        for placement in stale:
+            placement["status"] = "offered"
     totals = {
         "members": len(members),
         "active_members": sum(1 for m in members if m["status"] == "active"),

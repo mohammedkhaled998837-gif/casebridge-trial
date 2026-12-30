@@ -4,7 +4,7 @@ import pytest
 
 from casebridge import feedback, funding
 from casebridge.errors import RuleError, StateError, ValidationError
-from tests.conftest import ACTOR
+from tests.conftest import ACTOR, assert_private_file_mode
 
 
 def _open_survey(clinic, **kwargs):
@@ -118,9 +118,6 @@ def test_empty_survey_report(clinic):
 
 
 def test_feedback_trend_and_csv(clinic, tmp_path):
-    import os
-    import stat
-
     survey = _open_survey(clinic)
     # Widen the window by using March responses only, two months via
     # a second survey would complicate; trend groups by month.
@@ -143,7 +140,7 @@ def test_feedback_trend_and_csv(clinic, tmp_path):
     text = out.read_text(encoding="utf-8")
     assert "by_month,2026-03,2,4.5,100.0" in text
     assert "suppressed" in text  # language cells below threshold
-    assert stat.S_IMODE(os.stat(out).st_mode) == 0o600
+    assert_private_file_mode(out)
 
 
 def test_clone_survey(clinic):

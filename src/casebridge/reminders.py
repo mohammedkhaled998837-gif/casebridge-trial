@@ -114,6 +114,7 @@ def record_attempt(
     actor, outcome, day, detail = helpers.transition_inputs(
         actor, outcome, ATTEMPT_OUTCOMES, attempted_on, detail, "outcome/attempted_on/detail:500"
     )
+    validation.require_not_future(day, "attempted_on")
     with store.write() as conn:
         reminder = helpers.get_row(conn, "appointment_reminders", reminder_id)
         if reminder["status"] != "scheduled":
@@ -161,6 +162,7 @@ def confirm_reminder(
     store: Store, actor: str, reminder_id: int, *, confirmed_on: object = None
 ) -> Record:
     actor, day = helpers.actor_day(actor, confirmed_on, "confirmed_on")
+    validation.require_not_future(day, "confirmed_on")
     with store.write() as conn:
         reminder = helpers.get_row(conn, "appointment_reminders", reminder_id)
         if reminder["status"] != "sent":

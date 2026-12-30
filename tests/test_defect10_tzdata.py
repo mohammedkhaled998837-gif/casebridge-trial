@@ -122,3 +122,33 @@ def test_uv_lock_matches_pyproject_tzdata_windows_dependency() -> None:
     assert declared <= package_names, (
         f"uv.lock has no package entry for {sorted(declared - package_names)}"
     )
+
+
+def test_requirements_dev_carries_tzdata_for_windows_only() -> None:
+    """The documented install must actually deliver tzdata on Windows.
+
+    README/CONTRIBUTING/CI install requirements-dev.txt and then the
+    project with ``--no-deps``, so pyproject's win32 tzdata line is
+    never installed by that path. The locked requirements file must
+    carry tzdata itself, pinned to the uv.lock version and gated to
+    win32 only, or a Windows clinic still has no IANA database.
+    """
+    root = Path(__file__).resolve().parents[1]
+    lines = [
+        line.strip()
+        for line in (root / "requirements-dev.txt").read_text().splitlines()
+        if line.strip().lower().startswith("tzdata")
+    ]
+    assert lines, (
+        "requirements-dev.txt has no tzdata line; the documented "
+        "--no-deps install leaves Windows without an IANA database"
+    )
+    marker = lines[0].replace(" ", "").replace('"', "'").lower()
+    assert ";sys_platform=='win32'" in marker, lines[0]
+    lock_text = (root / "uv.lock").read_text()
+    locked = re.search(r'\[\[package\]\]\s*\nname = "tzdata"\s*\nversion = "([^"]+)"', lock_text)
+    assert locked, "uv.lock has no tzdata package version"
+    assert f"tzdata=={locked.group(1)}" in marker, (
+        f"requirements-dev.txt tzdata pin {lines[0]!r} does not match "
+        f"uv.lock tzdata {locked.group(1)}"
+    )

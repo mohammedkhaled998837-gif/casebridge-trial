@@ -1,10 +1,8 @@
 import json
-import os
-import stat
 from pathlib import Path
 
 import pytest
-from conftest import ACTOR, make_matter
+from conftest import ACTOR, assert_private_file_mode, make_matter
 
 from casebridge import transfer
 from casebridge.cli import main
@@ -169,7 +167,7 @@ def test_database_file_is_owner_only(tmp_path):
     db = tmp_path / "clinic.db"
     store = Store(db)
     store.close()
-    assert stat.S_IMODE(os.stat(db).st_mode) == 0o600
+    assert_private_file_mode(db)
 
 
 def test_export_import_round_trip(clinic, tmp_path):
@@ -178,7 +176,7 @@ def test_export_import_round_trip(clinic, tmp_path):
     export_path = tmp_path / "export.json"
     result = transfer.write_export(store, export_path)
     assert result["counts"]["matters"] == 1
-    assert stat.S_IMODE(os.stat(export_path).st_mode) == 0o600
+    assert_private_file_mode(export_path)
 
     fresh = Store(tmp_path / "fresh.db")
     try:

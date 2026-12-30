@@ -70,6 +70,8 @@ def add_monitor(
         calibration_interval_days, "calibration_interval_days", 30, 1825
     )
     last = validation.optional_date(last_calibrated_on, "last_calibrated_on")
+    if last is not None:
+        validation.require_not_future(last, "last_calibrated_on")
     room_detail = validation.optional_text(room_detail, "room_detail", max_len=300)
     note = validation.optional_text(note, "note")
     with store.write() as conn:
@@ -111,6 +113,7 @@ def record_reading(
         if recorded_on is not None
         else date.today()
     )
+    validation.require_not_future(day, "recorded_on")
     ventilation_action = validation.optional_text(
         ventilation_action, "ventilation_action", max_len=500
     )
@@ -147,6 +150,7 @@ def calibrate(
     store: Store, actor: str, monitor_id: int, *, calibrated_on: object = None, note: str = ""
 ) -> Record:
     actor, day, note = helpers.actor_day_note(actor, calibrated_on, "calibrated_on", note)
+    validation.require_not_future(day, "calibrated_on")
     with store.write() as conn:
         monitor = helpers.get_row(conn, "air_monitors", monitor_id)
         if monitor["status"] == "retired":

@@ -280,7 +280,9 @@ def assess_criterion(
         raise RuleError("assessments cannot be returned to pending")
     evidence = validation.optional_text(evidence_ref, "evidence_ref", max_len=500)
     note_v = validation.optional_text(note, "note")
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         row = helpers.get_row(conn, "accreditation_assessments", assessment_id)
         cycle = helpers.get_row(conn, "accreditation_cycles", row["cycle_id"])
@@ -326,6 +328,7 @@ def verify_assessment(
     on: object = None,
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         row = helpers.get_row(conn, "accreditation_assessments", assessment_id)
         helpers.active_staff(conn, verified_by_staff_id, "verifier")
@@ -360,6 +363,7 @@ def transition_cycle(
     actor, status, day = helpers.choice_day_inputs(
         actor, to_status, CYCLE_STATUSES, on, "status/on"
     )
+    validation.require_not_future(day, "on")
     expires = validation.parse_date(expires_on, "expires_on") if expires_on is not None else None
     note_v = validation.optional_text(decision_note, "decision_note")
     with store.write() as conn:

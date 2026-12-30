@@ -62,7 +62,9 @@ def top_up_franking(
     amount_cents = validation.require_int(
         amount_cents, "amount_cents", minimum=1, maximum=100_000_000
     )
-    day = validation.as_of_day(topped_up_on, "topped_up_on")
+    day = validation.require_not_future(
+        validation.as_of_day(topped_up_on, "topped_up_on"), "topped_up_on"
+    )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         helpers.active_staff(conn, topped_up_by_staff_id)
@@ -156,7 +158,7 @@ def send_dispatch(
     postage_cents: int | None = None,
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
-    day = validation.as_of_day(on, "on")
+    day = validation.require_not_future(validation.as_of_day(on, "on"), "on")
     tracking_ref = validation.optional_text(tracking_ref, "tracking_ref", max_len=200)
     proof_ref = validation.optional_text(proof_ref, "proof_ref", max_len=200)
     if postage_cents is not None:
@@ -207,6 +209,7 @@ def record_outcome(
     actor, outcome, day, reason = helpers.transition_inputs(
         actor, outcome, ("delivered", "returned", "lost"), on, reason, "outcome/on/reason:500"
     )
+    validation.require_not_future(day, "on")
     if outcome in ("returned", "lost") and not reason:
         raise ValidationError(f"a {outcome} dispatch needs a reason")
     with store.write() as conn:

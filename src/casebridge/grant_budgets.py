@@ -9,19 +9,36 @@ from .store import Store
 
 
 def _spent_cents(conn: Conn, grant_id: int, category: OptText = None, as_of: OptText = None) -> int:
-    sql = (
-        "SELECT COALESCE(SUM(amount_cents), 0) FROM grant_expenses"
-        " WHERE grant_id = ? AND voided = 0"
-    )
+    sql = "SELECT COALESCE(SUM(amount_cents), 0) FROM grant_expenses WHERE grant_id = ?"
     params: list[Any] = [grant_id]
     if category is not None:
         sql += " AND category = ?"
         params.append(category)
     if as_of is not None:
-        # A period report counts only what had happened by its day.
-        sql += " AND spent_on <= ?"
-        params.append(as_of)
+        # A period report counts only what had happened by its day:
+        # spent by then, and not yet voided by then. Voiding a
+        # March expense in April leaves March spent and frees
+        # April; a legacy void with no recorded day stays out.
+        sql += " AND spent_on <= ? AND (voided = 0 OR (voided_on IS NOT NULL AND voided_on > ?))"
+        params.extend([as_of, as_of])
+    else:
+        sql += " AND voided = 0"
     return int(conn.execute(sql, params).fetchone()[0])
+
+
+def budget_category(value: str, field: str = "category") -> str:
+    """One category rule for budget lines, expenses and virement.
+
+    Categories are the clinic's own lowercase names (``legal_fees``),
+    so every money path must accept the same names: a line the clinic
+    could create and spend against must also be vireable.
+    """
+    category = validation.require_text(value, field, max_len=60)
+    if category != category.lower() or " " in category:
+        raise ValidationError(
+            f"{field} must be a lowercase clinic category name like staffing or legal_fees"
+        )
+    return category
 
 
 def set_budget_line(
@@ -29,11 +46,7 @@ def set_budget_line(
 ) -> Record:
     """Create or resize a category allocation; never over-allocate."""
     actor = helpers.require_actor(actor)
-    category = validation.require_text(category, "category", max_len=60)
-    if category != category.lower() or " " in category:
-        raise ValidationError(
-            "category must be a lowercase clinic category name like staffing or legal_fees"
-        )
+    category = budget_category(category)
     allocated_cents = validation.require_int(
         allocated_cents, "allocated_cents", minimum=0, maximum=10**12
     )
@@ -87,12 +100,9 @@ def vire_budget(
     what it already spent, and the move is audit-logged with its
     reason because funders often require virements to be explained.
     """
-    actor, from_category = helpers.actor_choice(
-        actor, from_category, "from_category", validation.BUDGET_CATEGORIES
-    )
-    to_category = validation.require_choice(
-        to_category, "to_category", validation.BUDGET_CATEGORIES
-    )
+    actor = helpers.require_actor(actor)
+    from_category = budget_category(from_category, "from_category")
+    to_category = budget_category(to_category, "to_category")
     if from_category == to_category:
         raise ValidationError("from_category and to_category must differ")
     amount_cents = validation.require_int(amount_cents, "amount_cents", minimum=1, maximum=10**12)

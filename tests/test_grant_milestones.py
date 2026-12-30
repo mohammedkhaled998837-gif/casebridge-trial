@@ -119,13 +119,18 @@ def test_waive_missed_and_weighted_progress(clinic):
         grant_milestones.waive_milestone(store, ACTOR, small["id"], reason=" ")
     grant_milestones.waive_milestone(store, ACTOR, small["id"], reason="Funder agreed in writing")
     grant_milestones.submit_milestone(
-        store, ACTOR, big["id"], evidence_ref="pack", submitted_by_staff_id=clinic["attorney"]["id"]
+        store,
+        ACTOR,
+        big["id"],
+        evidence_ref="pack",
+        submitted_by_staff_id=clinic["attorney"]["id"],
+        on="2026-03-05",
     )
     progress = grant_milestones.grant_progress(store, grant["id"], as_of="2026-03-10")
     assert progress["completion_pct"] == 25.0  # waived 1 of 4 weight
     assert len(progress["awaiting_verification"]) == 1
     grant_milestones.verify_milestone(
-        store, ACTOR, big["id"], verified_by_staff_id=clinic["supervisor"]["id"]
+        store, ACTOR, big["id"], verified_by_staff_id=clinic["supervisor"]["id"], on="2026-03-08"
     )
     progress = grant_milestones.grant_progress(store, grant["id"], as_of="2026-03-10")
     assert progress["completion_pct"] == 100.0

@@ -156,6 +156,7 @@ def transition_system(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, ("retiring", "retired", "active"), on, "to_status/on"
     )
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     allowed = {"retiring": ("active",), "retired": ("active", "retiring"), "active": ("retiring",)}
     with store.write() as conn:
@@ -282,6 +283,7 @@ def grant_access(
     actor, access_level, granted = helpers.choice_day_inputs(
         actor, access_level, ACCESS_LEVELS, granted_on, "access_level/granted_on"
     )
+    validation.require_not_future(granted, "granted_on")
     expires = validation.optional_date(expires_on, "expires_on")
     if expires is not None and expires <= granted:
         raise ValidationError("expires_on must be after granted_on")
@@ -334,7 +336,7 @@ def revoke_access(
     store: Store, actor: str, grant_id: int, *, reason: str, on: object = None
 ) -> entries.Record:
     actor, reason = helpers.actor_text(actor, reason, "reason")
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         grant = helpers.get_row(conn, "system_access_grants", grant_id)
         if grant["status"] != "active":
@@ -355,6 +357,7 @@ def revoke_access(
 def expire_grants(store: Store, actor: str, *, as_of: object = None) -> entries.Record:
     """Mark active grants past their expiry date as expired (idempotent)."""
     actor, day = helpers.actor_day(actor, as_of, "as_of")
+    validation.require_not_future(day, "as_of")
     with store.write() as conn:
         rows = conn.execute(
             "SELECT id FROM system_access_grants WHERE status = 'active'"

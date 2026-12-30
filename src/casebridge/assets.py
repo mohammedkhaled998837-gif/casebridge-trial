@@ -101,6 +101,8 @@ def add_asset(
         purchase_cents, "purchase_cents", minimum=0, maximum=100_000_000
     )
     acquired = validation.optional_date(acquired_on, "acquired_on")
+    if acquired is not None:
+        validation.require_not_future(acquired, "acquired_on")
     warranty = validation.optional_date(warranty_until, "warranty_until")
     service_due = validation.optional_date(service_due_on, "service_due_on")
     if acquired and warranty and warranty < acquired:
@@ -147,6 +149,7 @@ def assign_asset(
     store: Store, actor: str, asset_id: int, *, staff_id: int, on: object = None, location: str = ""
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     location = validation.optional_text(location, "location", max_len=200)
     with store.write() as conn:
         helpers.fetch_status(conn, "assets", asset_id, "in_stock", "asset", "; cannot assign")
@@ -183,6 +186,7 @@ def return_asset(
     note: str = "",
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     if condition is not None:
         condition = validation.require_choice(condition, "condition", ASSET_CONDITIONS)
     location = validation.optional_text(location, "location", max_len=200)
@@ -234,6 +238,7 @@ def transition_asset(
         note,
         "to_status/on/note",
     )
+    validation.require_not_future(day, "on")
     service_due = validation.optional_date(service_due_on, "service_due_on")
     allowed: dict[str, tuple[str, ...]] = {
         "in_repair": ("in_stock",),
@@ -294,6 +299,7 @@ def record_service(
     note: str = "",
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     next_due = validation.optional_date(next_service_due_on, "next_service_due_on")
     if next_due is not None and next_due <= day:
         raise ValidationError("next_service_due_on must be after the service date")

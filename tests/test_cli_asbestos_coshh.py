@@ -197,6 +197,6 @@ def test_asbestos_coshh_cli_flow(tmp_path, capsys):
     # Health carries asbestos coshh counts and schema 25.
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["gift_aid_awaiting_payment"] == 0
     assert health["lost_property_stored"] == 0

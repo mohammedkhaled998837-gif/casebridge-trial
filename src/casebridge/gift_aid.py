@@ -61,14 +61,18 @@ def create_claim(
     actor = helpers.require_actor(actor)
     reference = validation.require_text(reference, "reference", max_len=60).upper()
     start = validation.parse_date(period_start, "period_start")
-    end = validation.parse_date(period_end, "period_end")
+    end = validation.require_not_future(
+        validation.parse_date(period_end, "period_end"), "period_end"
+    )
     if end < start:
         raise ValidationError("period_end cannot be before period_start")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
-        if conn.execute(
-            "SELECT id FROM gift_aid_claims WHERE reference = ?", (reference,)
-        ).fetchone():
+        existing = conn.execute("SELECT reference FROM gift_aid_claims").fetchall()
+        if any(
+            validation.identity_key(row["reference"]) == validation.identity_key(reference)
+            for row in existing
+        ):
             raise RuleError(f"gift aid claim {reference} already exists")
         donations = unclaimed_donations(conn, start.isoformat(), end.isoformat())
         if not donations:
@@ -120,6 +124,7 @@ def submit_claim(
     store: Store, actor: str, claim_id: int, *, submitted_on: object = None, note: str = ""
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, submitted_on, "submitted_on")
+    day = validation.require_not_future(day, "submitted_on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         claim = helpers.get_row(conn, "gift_aid_claims", claim_id)

@@ -208,6 +208,21 @@ casebridge --db clinic.db --actor "Ana Ruiz" document-verify 1 --verified-by 1
 casebridge --db clinic.db --actor "Ana Ruiz" appointment-book --person-id 1 --staff-id 1 --matter-id 1 --starts-at 2026-01-07T10:00:00+02:00 --ends-at 2026-01-07T11:00:00+02:00 --purpose "Housing advice session" --max-appointment-hours 4
 ```
 
+The same matter needs a court filing fee paid today. Plain `75` is
+75.00 whole units, stored as 7500 minor units; the second team member
+approves it (never the requester), then it is paid:
+
+```bash
+casebridge --db clinic.db --actor "Ana Ruiz" disbursement-request --matter-id 1 --description "Court filing fee" --amount-cents 75 --requested-by-staff-id 1 --category court_fee --incurred-on 2026-01-06
+casebridge --db clinic.db --actor "Omar Adel" disbursement-decide 1 --decision approved --decided-by-staff-id 2 --on 2026-01-06 --choices-file clinic-choices.json
+casebridge --db clinic.db --actor "Ana Ruiz" disbursement-pay 1 --on 2026-01-06
+casebridge --db clinic.db --actor "Ana Ruiz" report-disbursements --as-of 2026-01-06
+```
+
+Expected: `amount_cents=7500`, then `status=paid`, and the report
+shows `disbursements=1`, `committed_cents=7500`, `paid_cents=7500`
+and `outstanding_cents=7500` (paid out, nothing recovered yet).
+
 Appointment times must carry your clinic's offset from UTC. The sample
 uses `+02:00`; use your own clinic's offset. If you forget it, the
 error message shows a complete example of the shape instead of a
@@ -239,11 +254,12 @@ zeros included.
 Work these out before running: team 2, people 3 (Sam and Youssef,
 then Mona after the fix), intakes 2, adverse parties 1, matters 1,
 deadlines 1, appointments 1, documents 4 (one verified, three still
-required). Those entities sum to 2+3+2+1+1+1+1+4 = 15. The backup
+required), disbursements 1. Those entities sum to
+2+3+2+1+1+1+1+4+1 = 16. The backup
 also carries one `applied_import_files` marker per file imported
 during the day (staff, persons, corrected persons, intakes,
-corrected intakes = 5), so the backup total is 15 + 5 = 20. Compare
-with the `export` counts, the `import` output (`total_rows=20`), and
+corrected intakes = 5), so the backup total is 16 + 5 = 21. Compare
+with the `export` counts, the `import` output (`total_rows=21`), and
 `report-summary` and `health`; any difference means stop the day and
 investigate, not accept the number as-is.
 

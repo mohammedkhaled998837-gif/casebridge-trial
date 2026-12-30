@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from .entries import OptText, Record, StrList
 from .errors import ValidationError
@@ -25,9 +25,6 @@ TRAINING_KINDS = ("induction", "safeguarding", "confidentiality", "role_specific
 REQUIRED_TRAINING = ("induction", "safeguarding", "confidentiality")
 SUPERVISION_OUTCOMES = ("satisfactory", "action_needed", "concern")
 GRANT_STATUSES = ("applied", "awarded", "active", "closed", "rejected")
-BUDGET_CATEGORIES = tuple(
-    "staffing interpreters premises travel training materials technology overhead other".split()
-)
 FEEDBACK_CHANNELS = ("paper", "phone", "online", "in_person", "sms")
 RETENTION_RECORD_TYPES = ("matter", "intake", "document", "referral")
 RETENTION_ACTIONS = ("review", "archive", "destroy")
@@ -188,6 +185,18 @@ def parse_date(value: object, field: str) -> date:
         ) from None
 
 
+def today() -> date:
+    """The one today every future-date refusal asks.
+
+    No setting and no environment variable moves it. Tests pin
+    this one function in conftest so old scenarios written in 2027
+    still record; default days and as-of reports keep the real
+    calendar day, so a due date in 2027 does not turn overdue in
+    a test written before it.
+    """
+    return date.today()
+
+
 def require_not_future(day: date, field: str) -> date:
     """A movement that already happened cannot be dated tomorrow.
 
@@ -195,9 +204,27 @@ def require_not_future(day: date, field: str) -> date:
     a refund, a petty spend); planned dates (deadlines, bookings)
     never pass through here.
     """
-    if day > date.today():
+    if day > today():
         raise ValidationError(f"{field} cannot be in the future: {day.isoformat()}")
     return day
+
+
+def require_moment_not_future(moment: datetime, field: str) -> datetime:
+    """The datetime form of require_not_future.
+
+    A step recorded as already done (a confirmation, a completion, a
+    cancellation) cannot carry a moment that has not happened yet;
+    otherwise a booking scheduled next week could be completed today
+    by naming next week's moment, and its cost would land in today's
+    totals. Planned moments (the booking itself) never pass here.
+    """
+    # A moment later today has not happened either. The clock check
+    # applies only while today() is the real calendar day; when a
+    # test pins today() ahead, the pinned day alone decides, so a
+    # scenario written in 2027 still records.
+    if moment.date() > today() or (today() == date.today() and moment > datetime.now(timezone.utc)):
+        raise ValidationError(f"{field} cannot be in the future: {moment.isoformat()}")
+    return moment
 
 
 def optional_date(value: object, field: str) -> date | None:

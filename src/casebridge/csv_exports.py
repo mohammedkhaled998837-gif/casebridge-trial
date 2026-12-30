@@ -96,3 +96,13 @@ EXPORT_QUERIES = {
         for entity, query in equipment_export_queries(specs).items()
     },
 }
+
+# Dated recovery / write-off movements export beside the
+# disbursement register they belong to, so the days behind an
+# as-of report are never only inside the database. No private
+# detail: kind, amount and day only.
+EXPORT_QUERIES["disbursement_movements"] = (
+    ("id", "disbursement_id", "kind", "amount_cents", "moved_on"),
+    "SELECT id, disbursement_id, kind, amount_cents, moved_on"
+    " FROM disbursement_movements ORDER BY id",
+)

@@ -105,7 +105,7 @@ def transition_action(
     actor, status, evidence_v = helpers.actor_choice_note(
         actor, to_status, "status", ACTION_STATUSES, evidence, note_field="evidence"
     )
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         row = helpers.get_row(conn, "accreditation_actions", action_id)
         allowed = helpers.transitions(

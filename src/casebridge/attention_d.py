@@ -160,12 +160,15 @@ def _water_access_attention_body(store: Store, day: date, add: ItemAdder) -> Non
         )
 
 
-water_access_attention = attention_maker(_water_access_attention_body)
+# Private: asbestos_coshh_attention below reuses it, so the registry
+# must not also collect it as a builder of its own (its items would
+# appear twice in the report).
+_water_access_attention = attention_maker(_water_access_attention_body)
 
 
 # Round 24: Round-24 attention items: asbestos, COSHH, lost property, Gift Aid.
 def asbestos_coshh_attention(store: Store, day: date) -> list[Item]:
-    items: list[Item] = water_access_attention(store, day)
+    items: list[Item] = _water_access_attention(store, day)
 
     add = item_adder(items)
 

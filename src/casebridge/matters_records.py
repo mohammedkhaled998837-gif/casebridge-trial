@@ -75,6 +75,7 @@ def resolve_deadline(
 ) -> entries.Record:
     actor, outcome = helpers.actor_choice(actor, outcome, "outcome", ("done", "missed", "waived"))
     when, note = helpers.date_note(on, "on", note, "note")
+    validation.require_not_future(when, "on")
     if outcome in ("missed", "waived") and not note:
         raise RuleError(f"a {outcome} deadline requires a note explaining why")
     with store.write() as conn:
@@ -133,6 +134,7 @@ def receive_document(
     store: Store, actor: str, document_id: int, *, received_on: object
 ) -> entries.Record:
     actor, received = helpers.actor_date(actor, received_on, "received_on")
+    validation.require_not_future(received, "received_on")
     with store.write() as conn:
         doc = helpers.get_row(conn, "documents", document_id)
         if doc["status"] != "needed":
@@ -255,7 +257,9 @@ def correct_document(
                 raise StateError(f"document {document_id} is {doc['status']}; receive it first")
             received = doc["received_on"]
             if received_on:
-                received = validation.parse_date(received_on, "received_on").isoformat()
+                received = validation.require_not_future(
+                    validation.parse_date(received_on, "received_on"), "received_on"
+                ).isoformat()
             verifier = doc["verified_by"]
             status = doc["status"]
             if verified_by is not None:

@@ -7,9 +7,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
-from zoneinfo import ZoneInfo
 
-from . import reports
+from . import reports, settings
 from .errors import CasebridgeError
 from .screen_audit_choices import page_audit, page_choices
 from .screen_common import _a11y_page, _clinic_timezone
@@ -314,7 +313,12 @@ class ScreenCoreMixin:
                 "(clinic_timezone in clinic choices, IANA name like "
                 "Africa/Cairo) so wall times are not guessed"
             )
-        zone = ZoneInfo(tz_name)
+        # Shared resolver: a zone the installed tzdata cannot
+        # resolve (Windows without the tzdata package) is refused
+        # by name, never an uncaught ZoneInfoNotFoundError crash.
+        zone = settings.clinic_zone(tz_name)
+        if zone is None:  # unreachable: tz_name is non-empty here
+            raise CasebridgeError(f"{field}: choose the clinic timezone first")
         aware = parsed.replace(tzinfo=zone)
         roundtrip = aware.astimezone(timezone.utc).astimezone(zone)
         if roundtrip.replace(tzinfo=None) != parsed:

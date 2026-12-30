@@ -139,7 +139,10 @@ def record_reading(
         reading_value, "reading_value", minimum=0, maximum=10**12
     )
     source = validation.require_choice(source, "source", READING_SOURCES)
-    day = validation.parse_date(read_on, "read_on") if read_on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(read_on, "read_on") if read_on is not None else date.today(),
+        "read_on",
+    )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         meter = helpers.get_row(conn, "utility_meters", meter_id)
@@ -227,7 +230,9 @@ def add_bill(
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
     start = validation.parse_date(period_start, "period_start")
-    end = validation.parse_date(period_end, "period_end")
+    end = validation.require_not_future(
+        validation.parse_date(period_end, "period_end"), "period_end"
+    )
     if end < start:
         raise ValidationError("period_end cannot be before period_start")
     billed_units = validation.require_int(billed_units, "billed_units", minimum=0, maximum=10**9)
@@ -271,7 +276,9 @@ def record_bill_outcome(
     """Mark a bill paid or disputed; a dispute needs a note."""
     actor = helpers.require_actor(actor)
     outcome = validation.require_choice(outcome, "outcome", ("paid", "disputed"))
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     note = validation.optional_text(note, "note", max_len=500)
     if outcome == "disputed" and not note:
         raise ValidationError("a disputed bill needs a note")

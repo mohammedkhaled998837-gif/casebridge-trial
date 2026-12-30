@@ -45,6 +45,7 @@ def create_audit(
     started = (
         validation.parse_date(started_on, "started_on") if started_on is not None else date.today()
     )
+    validation.require_not_future(started, "started_on")
     if due < started:
         raise ValidationError("due_on cannot precede started_on")
     with store.write() as conn:
@@ -79,6 +80,7 @@ def check_audit_item(
     actor, result, day, note = helpers.transition_inputs(
         actor, result, ("seen", "missing", "damaged"), on, note, "result/on/note"
     )
+    validation.require_not_future(day, "on")
     if result == "damaged" and not note:
         raise ValidationError("a damaged result needs a note")
     with store.write() as conn:
@@ -106,6 +108,7 @@ def resolve_audit(
     actor, status, day, note = helpers.transition_inputs(
         actor, status, ("completed", "cancelled"), on, note, "status/on/note"
     )
+    validation.require_not_future(day, "on")
     if status == "cancelled" and not note:
         raise ValidationError("cancelling a stocktake needs a note")
     with store.write() as conn:

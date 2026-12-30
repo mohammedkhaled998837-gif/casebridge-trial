@@ -118,7 +118,7 @@ def test_csv_exports_exclude_private_fields(clinic, tmp_path):
 def test_health_counts_pettycash_training(clinic):
     _seed(clinic)
     health = observability.health(clinic["store"])
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["active_petty_floats"] == 1
     assert health["petty_balance_cents"] == 9_000
     assert health["petty_unresolved_variances"] == 1

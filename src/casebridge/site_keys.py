@@ -91,6 +91,7 @@ def issue_key(
     note: str = "",
 ) -> Record:
     actor, issued = helpers.actor_day(actor, issued_on, "issued_on")
+    validation.require_not_future(issued, "issued_on")
     due = validation.parse_date(due_back_on, "due_back_on") if due_back_on is not None else None
     if due is not None and due < issued:
         raise ValidationError("due_back_on must not precede issued_on")
@@ -124,6 +125,7 @@ def return_key(
     note: str = "",
 ) -> Record:
     actor, returned = helpers.actor_day(actor, returned_on, "returned_on")
+    validation.require_not_future(returned, "returned_on")
     condition = validation.require_choice(condition, "condition", RETURN_CONDITIONS)
     note = validation.optional_text(note, "note")
     if condition == "damaged" and not note:
@@ -155,6 +157,7 @@ def return_key(
 
 def report_lost(store: Store, actor: str, *, key_id: int, on: object = None, note: str) -> Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     note = validation.require_text(note, "note")
     with store.write() as conn:
         key = helpers.get_row(conn, "site_keys", key_id)

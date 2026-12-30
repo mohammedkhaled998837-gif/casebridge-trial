@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from casebridge import digital, premises
@@ -63,7 +65,7 @@ def test_attendance_device_loan_and_report(store):
     digital.record_attendance(store, ACTOR, b["id"], attended=False)
     with pytest.raises(StateError):
         digital.transition_session(store, ACTOR, session["id"], "cancelled", reason="x")
-    digital.return_device(store, ACTOR, a["id"], on="2027-01-17")
+    digital.return_device(store, ACTOR, a["id"], on=date.today().isoformat())
     with pytest.raises(StateError):
         digital.return_device(store, ACTOR, a["id"])
     digital.transition_session(store, ACTOR, session["id"], "held")

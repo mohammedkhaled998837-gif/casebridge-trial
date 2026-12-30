@@ -128,7 +128,7 @@ def test_csv_exports_exclude_private_fields(clinic, tmp_path):
 def test_health_counts_fire_cleaning(clinic):
     _seed(clinic)
     health = observability.health(clinic["store"])
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["fire_out_of_service"] == 1
     assert health["fire_open_drills"] == 1
     assert health["cleaning_overdue_visits"] == 1

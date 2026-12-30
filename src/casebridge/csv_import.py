@@ -24,7 +24,7 @@ from .csv_exports import EXPORT_QUERIES as _EXPORT_QUERIES
 from .csv_import_rows import _ROW_IMPORTERS, CSV_SCHEMAS, _duplicate_reason, _validate_header
 from .entries import Record
 from .errors import CasebridgeError, ValidationError
-from .import_files import decode_csv_bytes
+from .import_files import decode_csv_bytes, shield_csv_nul, unshield_csv_nul
 from .settings import currency_exponent
 from .store import Store
 
@@ -192,7 +192,11 @@ def _import_csv_text(
             )
             try:
                 dup_rows = list(
-                    csv.reader(io.StringIO(text.lstrip("\ufeff")), delimiter=dup_delim, strict=True)
+                    csv.reader(
+                        io.StringIO(shield_csv_nul(text.lstrip("\ufeff"))[0]),
+                        delimiter=dup_delim,
+                        strict=True,
+                    )
                 )[1:]
             except csv.Error as error:
                 raise _unclosed_quote_error(error) from None
@@ -224,17 +228,40 @@ def _import_csv_text(
     # instead of escaping as a raw csv error; the file is already
     # in memory. Rows are read whole before any row is touched, so
     # a malformed file imports nothing.
-    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), delimiter=delimiter, strict=True)
+    # shield_csv_nul: on Python 3.10 the csv reader refuses a line
+    # containing NUL for the whole file; hiding it for the parse and
+    # restoring it in the cells lets row validation refuse that row
+    # naming its cell, exactly as on later Pythons, while the good
+    # rows still enter.
+    parse_text, nul_sentinel = shield_csv_nul(text.lstrip("\ufeff"))
+    reader = csv.DictReader(io.StringIO(parse_text), delimiter=delimiter, strict=True)
     previous_limit = csv.field_size_limit()
     csv.field_size_limit(max(previous_limit, len(text)))
     try:
+        if nul_sentinel and reader.fieldnames is not None:
+            reader.fieldnames = [unshield_csv_nul(name, nul_sentinel) for name in reader.fieldnames]
         header = _validate_header(entity, reader.fieldnames)
         # Header validation strips spaces around column names (a sheet
         # written "full_name, language, ..." is ordinary), so the row
         # reader must use those same stripped names; otherwise every
         # cell under a spaced name reads as empty.
         reader.fieldnames = header
-        raw_rows = [(reader.line_num, raw_row) for raw_row in reader]
+        raw_rows = [
+            (
+                reader.line_num,
+                {
+                    name: (
+                        [unshield_csv_nul(cell, nul_sentinel) for cell in value]
+                        if isinstance(value, list)
+                        else unshield_csv_nul(value, nul_sentinel)
+                        if isinstance(value, str)
+                        else value
+                    )
+                    for name, value in raw_row.items()
+                },
+            )
+            for raw_row in reader
+        ]
     except csv.Error as error:
         raise _unclosed_quote_error(error, reader.reader.line_num or reader.line_num or 1) from None
     finally:
@@ -252,7 +279,10 @@ def _import_csv_text(
                 or (len(values) == 1 and not str(values[0] or "").strip())
             ):
                 continue  # truly blank line ignored; a ,, row is a counted failure
-            row = {name: _unescape_formula_cell(raw_row.get(name) or "") for name in header}
+            row = {}
+            for name in header:
+                cell = raw_row.get(name)
+                row[name] = _unescape_formula_cell(cell if isinstance(cell, str) else "")
             extra = raw_row.get(None)
             savepoint = f"csv_row_{line_number}"
             conn.execute(f"SAVEPOINT {savepoint}")

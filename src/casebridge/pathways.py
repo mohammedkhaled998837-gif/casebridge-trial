@@ -218,6 +218,7 @@ def transition_pathway(
     actor, status, day = helpers.choice_day_inputs(
         actor, to_status, PATHWAY_STATUSES, on, "status/on"
     )
+    validation.require_not_future(day, "on")
     next_review = validation.parse_date(review_on, "review_on") if review_on is not None else None
     with store.write() as conn:
         row = helpers.get_row(conn, "referral_pathways", pathway_id)
@@ -262,6 +263,7 @@ def review_pathway(
 ) -> entries.Record:
     actor, next_review = helpers.actor_date(actor, review_on, "review_on")
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     if next_review <= day:
         raise RuleError("next review date must be after the review date")
     with store.write() as conn:
@@ -297,6 +299,7 @@ def start_use(
     started_on: object = None,
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, started_on, "started_on")
+    validation.require_not_future(day, "started_on")
     if referral_id is None and intake_id is None:
         raise RuleError("a pathway use requires a referral_id or an intake_id")
     with store.write() as conn:
@@ -354,6 +357,7 @@ def advance_use(
     deviation_reason: object = "",
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     outcome_v = validation.optional_text(outcome, "outcome", max_len=500)
     deviation = validation.optional_text(deviation_reason, "deviation_reason", max_len=500)
     status = (

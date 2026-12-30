@@ -140,6 +140,7 @@ def transition_map(
     review_on: object = None,
 ) -> entries.Record:
     actor, status, day = helpers.choice_day_inputs(actor, to_status, MAP_STATUSES, on, "status/on")
+    validation.require_not_future(day, "on")
     next_review = validation.optional_date(review_on, "review_on")
     with store.write() as conn:
         row = helpers.get_row(conn, "journey_maps", map_id)
@@ -218,6 +219,7 @@ def record_touchpoint(
     note: object = "",
 ) -> entries.Record:
     actor, day = helpers.actor_date(actor, occurred_on, "occurred_on")
+    validation.require_not_future(day, "occurred_on")
     channel_v, wait = helpers.choice_int(
         channel, "channel", CHANNELS, wait_days, "wait_days", 0, 3650
     )

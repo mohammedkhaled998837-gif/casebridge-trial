@@ -114,6 +114,40 @@ def decode_csv_bytes(data: bytes, encoding: str | None = None) -> str:
         ) from None
 
 
+def shield_csv_nul(text: str) -> tuple[str, str]:
+    """Hide NUL characters from the csv parser, reversibly.
+
+    Python 3.10's csv reader raises ``_csv.Error: line contains NUL``
+    for the whole file before any row can be judged, while later
+    versions hand the cell through and row validation refuses it
+    naming the cell. A damaged/binary copy saved as CSV must behave
+    the same on every supported Python: the bad row fails naming its
+    cell and the good rows still enter. So each NUL is swapped for a
+    private-use sentinel the file does not already contain before
+    parsing, and restored in the parsed cells (see
+    ``unshield_csv_nul``) so validation sees the real character and
+    names the cell. Returns ``(parse_text, sentinel)``; the sentinel
+    is empty when the text carries no NUL.
+    """
+    if "\x00" not in text:
+        return text, ""
+    for code in range(0xE000, 0xF900):
+        sentinel = chr(code)
+        if sentinel not in text:
+            return text.replace("\x00", sentinel), sentinel
+    # Every private-use code point already present: fall back to a
+    # two-character sentinel built from the first of them.
+    sentinel = "\ue000\ue000"
+    while sentinel in text:
+        sentinel += "\ue000"
+    return text.replace("\x00", sentinel), sentinel
+
+
+def unshield_csv_nul(value: str, sentinel: str) -> str:
+    """Restore NUL characters hidden by ``shield_csv_nul``."""
+    return value.replace(sentinel, "\x00") if sentinel else value
+
+
 def read_csv_rows(
     text: str, required: tuple[str, ...], optional: tuple[str, ...] = ()
 ) -> tuple[list[ImportRow], list[RowProblem]]:
@@ -148,7 +182,8 @@ def read_csv_rows(
         if ";" in header_line and "," not in header_line
         else ","
     )
-    reader = csv.reader(io.StringIO(text.lstrip("\ufeff")), strict=True, delimiter=delimiter)
+    parse_text, nul_sentinel = shield_csv_nul(text.lstrip("\ufeff"))
+    reader = csv.reader(io.StringIO(parse_text), strict=True, delimiter=delimiter)
     previous_limit = csv.field_size_limit()
     csv.field_size_limit(max(previous_limit, len(text)))
     try:
@@ -161,7 +196,7 @@ def read_csv_rows(
             # report every later problem on the wrong line.
             start_lines.append(previous_line + 1)
             previous_line = reader.line_num
-            rows.append(raw)
+            rows.append([unshield_csv_nul(cell, nul_sentinel) for cell in raw])
     except csv.Error as error:
         raise ValidationError(
             f"line {reader.line_num}: unclosed quote or malformed CSV "
@@ -179,7 +214,13 @@ def read_csv_rows(
         if missing:
             parts.append(f"missing column(s): {', '.join(missing)}")
         if unknown:
-            named = [name for name in unknown if name]
+            # Never echo an invisible character (a NUL in a damaged
+            # header) raw into the message; name it by code point.
+            named = [
+                "".join(char if char.isprintable() else f"(U+{ord(char):04X})" for char in name)
+                for name in unknown
+                if name
+            ]
             if named:
                 parts.append(f"unknown column(s): {', '.join(named)}")
             if len(named) != len(unknown):

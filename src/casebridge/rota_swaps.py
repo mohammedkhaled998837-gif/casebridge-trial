@@ -73,6 +73,7 @@ def decide_swap(
 ) -> Record:
     actor, decision = helpers.actor_choice(actor, decision, "decision", ("approved", "rejected"))
     day, note = helpers.day_note(on, "on", note)
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         swap = helpers.get_row(conn, "rota_swaps", swap_id)
         if swap["status"] != "requested":

@@ -148,7 +148,7 @@ def complete_check(
     next_due = (
         validation.parse_date(next_due_on, "next_due_on") if next_due_on is not None else None
     )
-    if done > date.today():
+    if done > validation.today():
         raise RuleError("done_on is in the future; record completion when it happens")
     if next_due is not None and next_due <= done:
         raise RuleError("next_due_on must be after done_on")
@@ -206,6 +206,7 @@ def report_job(
         if reported_on is not None
         else date.today()
     )
+    validation.require_not_future(reported, "reported_on")
     due = validation.parse_date(due_on, "due_on") if due_on is not None else None
     if due is not None and due < reported:
         raise RuleError("due_on must not be before reported_on")
@@ -241,7 +242,7 @@ def transition_job(
 ) -> entries.Record:
     actor, status = helpers.actor_choice(actor, status, "status", JOB_STATUSES)
     when = validation.parse_date(on, "on") if on is not None else date.today()
-    if when > date.today():
+    if when > validation.today():
         raise RuleError("job transition date is in the future")
     allowed = {
         "reported": ("scheduled", "done", "cancelled"),

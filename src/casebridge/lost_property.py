@@ -22,7 +22,22 @@ MINIMUM_RETENTION_DAYS = {"valuables": 90, "documents": 30}
 IMMEDIATE_DISPOSAL = ("perishable", "hazardous")
 
 
+def _present_item_as_of(item: entries.Record, day: date) -> None:
+    """Show the item as it stood on ``day``, not as it stands now.
+
+    A return, disposal or donation dated after the day had not
+    happened then, so the item was still stored and its owner and
+    resolution detail were not recorded yet.
+    """
+    if item["resolved_on"] and str(item["resolved_on"]) > day.isoformat():
+        item["status"] = "stored"
+        item["resolved_on"] = None
+        item["owner_detail"] = ""
+        item["resolution_detail"] = ""
+
+
 def _item_flags(conn: entries.Conn, item: entries.Record, day: date, item_id: int) -> None:
+    _present_item_as_of(item, day)
     deadline = date.fromisoformat(str(item["found_on"])) + timedelta(
         days=int(item["retention_days"])
     )
@@ -58,6 +73,7 @@ def add_item(
     if retention_days < minimum:
         raise ValidationError(f"{category} must be retained at least {minimum} days")
     day = validation.parse_date(found_on, "found_on") if found_on is not None else date.today()
+    validation.require_not_future(day, "found_on")
     location_detail = validation.optional_text(location_detail, "location_detail", max_len=300)
     description_detail = validation.optional_text(
         description_detail, "description_detail", max_len=500
@@ -106,6 +122,7 @@ def return_item(
         if returned_on is not None
         else date.today()
     )
+    validation.require_not_future(day, "returned_on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         item = helpers.get_row(conn, "lost_property_items", item_id)
@@ -148,6 +165,7 @@ def resolve_item(
         if resolved_on is not None
         else date.today()
     )
+    validation.require_not_future(day, "resolved_on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         item = helpers.get_row(conn, "lost_property_items", item_id)
@@ -182,11 +200,33 @@ def resolve_item(
         return item_detail(conn, item_id)
 
 
-list_items = listing.detail_lister(
-    "lost_property_items|found_on, id|status:str? category:str? as_of:object",
-    item_detail,
-    ("choice:status;choice:category;day", STATUSES, CATEGORIES),
-)
+def list_items(
+    store: Store, *, status: str | None = None, category: str | None = None, as_of: object = None
+) -> list[entries.Record]:
+    """Items found by the as-of day, in that day's status.
+
+    The status filter matches the status the item had on the day,
+    so an item returned in April still lists as stored in March;
+    an item found after the day is not in the list at all.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", STATUSES)
+    if category is not None:
+        category = validation.require_choice(category, "category", CATEGORIES)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    clauses = ["found_on <= ?"]
+    params: list[object] = [day.isoformat()]
+    if category is not None:
+        clauses.append("category = ?")
+        params.append(category)
+    rows = store.conn.execute(
+        f"SELECT id FROM lost_property_items WHERE {' AND '.join(clauses)} ORDER BY found_on, id",
+        params,
+    ).fetchall()
+    items = [item_detail(store.conn, int(row["id"]), as_of=day) for row in rows]
+    if status is not None:
+        items = [item for item in items if item["status"] == status]
+    return items
 
 
 def lost_property_report(

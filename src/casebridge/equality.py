@@ -73,7 +73,11 @@ def set_profile(
             "characteristics may only be recorded with live consent; "
             "declined/withdrawn/not_asked profiles stay unknown"
         )
-    on = validation.parse_date(consent_on, "consent_on") if consent_on is not None else None
+    on = (
+        validation.require_not_future(validation.parse_date(consent_on, "consent_on"), "consent_on")
+        if consent_on is not None
+        else None
+    )
     if consent == "consented" and on is None:
         on = date.today()
     with store.write() as conn:
@@ -110,7 +114,11 @@ def withdraw_profile(
 ) -> entries.Record:
     """Withdraw consent and erase every recorded characteristic."""
     actor = helpers.require_actor(actor)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = (
+        validation.require_not_future(validation.parse_date(on, "on"), "on")
+        if on is not None
+        else date.today()
+    )
     with store.write() as conn:
         row = helpers.get_row(conn, "equality_profiles", profile_id)
         if row["consent_status"] == "withdrawn":
@@ -232,7 +240,11 @@ def transition_action(
     actor = helpers.require_actor(actor)
     status = validation.require_choice(to_status, "status", ACTION_STATUSES)
     ev = validation.optional_text(evidence, "evidence")
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = (
+        validation.require_not_future(validation.parse_date(on, "on"), "on")
+        if on is not None
+        else date.today()
+    )
     with store.write() as conn:
         row = helpers.get_row(conn, "equality_actions", action_id)
         current = helpers.row_text(row, "status")

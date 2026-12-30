@@ -26,11 +26,14 @@ MOVEMENT_KINDS = ("receipt", "issue", "adjustment", "write_off")
 _SIGN = {"receipt": 1, "issue": -1, "write_off": -1}
 
 
-def _stock(conn: Conn, item_id: int) -> int:
+def _stock(conn: Conn, item_id: int, as_of: date | None = None) -> int:
     total = 0
-    for row in conn.execute(
-        "SELECT kind, quantity FROM supply_movements WHERE item_id = ?", (item_id,)
-    ).fetchall():
+    rows = conn.execute(
+        "SELECT kind, quantity FROM supply_movements WHERE item_id = ?"
+        " AND (? IS NULL OR occurred_on <= ?)",
+        (item_id, as_of.isoformat() if as_of else None, as_of.isoformat() if as_of else None),
+    ).fetchall()
+    for row in rows:
         kind = str(row["kind"])
         qty = int(row["quantity"])
         total += qty if kind == "adjustment" else _SIGN[kind] * qty
@@ -38,7 +41,7 @@ def _stock(conn: Conn, item_id: int) -> int:
 
 
 def _item_flags(conn: Conn, item: Record, day: date, item_id: int) -> None:
-    item["stock_on_hand"] = _stock(conn, item_id)
+    item["stock_on_hand"] = _stock(conn, item_id, as_of=day)
     item["below_reorder"] = bool(
         item["status"] == "active" and int(item["stock_on_hand"]) <= int(item["reorder_level"])
     )
@@ -48,13 +51,22 @@ def _item_flags(conn: Conn, item: Record, day: date, item_id: int) -> None:
         else 0
     )
     movements = helpers.select_rows(
-        conn, "supply_movements WHERE item_id = ? ORDER BY occurred_on, id", (item_id,)
+        conn,
+        "supply_movements WHERE item_id = ? AND occurred_on <= ? ORDER BY occurred_on, id",
+        (item_id, day.isoformat()),
     )
     item["movements"] = movements
     item["movement_count"] = len(movements)
     counts = helpers.select_rows(
-        conn, "supply_counts WHERE item_id = ? ORDER BY counted_on, id", (item_id,)
+        conn,
+        "supply_counts WHERE item_id = ? AND counted_on <= ? ORDER BY counted_on, id",
+        (item_id, day.isoformat()),
     )
+    for count in counts:
+        if count.get("resolved_on") and str(count["resolved_on"]) > day.isoformat():
+            count["status"] = "variance"
+            count["resolved_on"] = None
+            count["resolution_note"] = ""
     item["counts"] = counts
     item["unresolved_variances"] = sum(1 for c in counts if c["status"] == "variance")
     item["last_counted_on"] = counts[-1]["counted_on"] if counts else None
@@ -190,10 +202,11 @@ def record_movement(
         quantity = validation.require_int(quantity, "quantity", minimum=1, maximum=1_000_000)
     if kind == "write_off" and not reason.strip():
         raise ValidationError("a write-off requires a reason")
-    day = (
+    day = validation.require_not_future(
         validation.parse_date(occurred_on, "occurred_on")
         if occurred_on is not None
-        else date.today()
+        else date.today(),
+        "occurred_on",
     )
     reason = validation.optional_text(reason, "reason")
     reference = validation.optional_text(reference, "reference", max_len=120)
@@ -237,14 +250,15 @@ def count_item(
 ) -> Record:
     actor = helpers.require_actor(actor)
     counted_qty = validation.require_int(counted_qty, "counted_qty", minimum=0, maximum=1_000_000)
-    day = (
-        validation.parse_date(counted_on, "counted_on") if counted_on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(counted_on, "counted_on") if counted_on is not None else date.today(),
+        "counted_on",
     )
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         helpers.get_row(conn, "supply_items", item_id)
         helpers.active_staff(conn, counter_staff_id)
-        expected = _stock(conn, item_id)
+        expected = _stock(conn, item_id, as_of=day)
         variance = counted_qty - expected
         status = "balanced" if variance == 0 else "variance"
         count_id = helpers.insert_fields(
@@ -274,7 +288,9 @@ def resolve_count_variance(
 ) -> Record:
     """Resolve a count variance and record the correcting adjustment."""
     actor, resolution_note = helpers.actor_text(actor, resolution_note, "resolution_note")
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         count = helpers.get_row(conn, "supply_counts", count_id)
         if count["status"] != "variance":

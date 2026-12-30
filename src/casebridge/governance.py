@@ -31,7 +31,9 @@ def add_board_member(
 ) -> entries.Record:
     actor, full_name = helpers.actor_text(actor, full_name, "full_name", 200)
     role = validation.require_choice(role, "role", validation.BOARD_ROLES)
-    appointed = validation.parse_date(appointed_on, "appointed_on")
+    appointed = validation.require_not_future(
+        validation.parse_date(appointed_on, "appointed_on"), "appointed_on"
+    )
     term_ends = (
         validation.parse_date(term_ends_on, "term_ends_on") if term_ends_on is not None else None
     )
@@ -245,6 +247,9 @@ def transition_meeting(
                 conn, "governance_meetings", meeting_id, status="cancelled", cancel_reason=reason
             )
         else:
+            validation.require_moment_not_future(
+                validation.parse_datetime(meeting["starts_at"], "starts_at"), "starts_at"
+            )
             present = helpers.row_count(
                 conn,
                 "meeting_attendance WHERE meeting_id = ? AND attendance = 'present'",

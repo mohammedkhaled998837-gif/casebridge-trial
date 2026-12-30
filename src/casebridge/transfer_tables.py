@@ -48,7 +48,7 @@ grants: id programme_id funder reference amount_cents currency status applied_on
   reporting_due_on note created_at updated_at
 grant_budgets: id grant_id category allocated_cents created_at updated_at
 grant_expenses: id grant_id category amount_cents spent_on description approved_by voided
-  void_reason created_at
+  void_reason voided_on created_at
 feedback_surveys: id title programme_id issue_area status opens_on closes_on response_target
   created_at updated_at
 feedback_responses: id survey_id token_hash submitted_on channel language issue_area overall
@@ -93,4 +93,16 @@ TABLE_COLUMNS = {
     "applied_import_files": ("id", "entity", "file_id", "imported", "created_at"),
     # The database's one saved clinic currency travels with its amounts.
     "clinic_currency": ("id", "currency"),
+    # Dated recovery / write-off movements travel with the
+    # disbursements they belong to, after them in insert order, so
+    # a restored clinic's as-of reports keep each movement's day.
+    "disbursement_movements": (
+        "id",
+        "disbursement_id",
+        "kind",
+        "amount_cents",
+        "moved_on",
+        "created_at",
+        "updated_at",
+    ),
 }

@@ -60,7 +60,7 @@ def _seed(clinic):
 def test_v37_round_trip(clinic, tmp_path):
     _seed(clinic)
     bundle = transfer.export_bundle(clinic["store"])
-    assert bundle["schema_version"] == 46
+    assert bundle["schema_version"] == 50
     for table in ROUND36_TABLES:
         assert bundle["tables"][table], table
     target = Store(tmp_path / "restored.db")

@@ -137,6 +137,7 @@ def revoke_permit(
     day = (
         validation.parse_date(revoked_on, "revoked_on") if revoked_on is not None else date.today()
     )
+    validation.require_not_future(day, "revoked_on")
     with store.write() as conn:
         permit = helpers.get_row(conn, "parking_permits", permit_id)
         if permit["status"] != "active":
@@ -153,6 +154,11 @@ def revoke_permit(
 
 
 def _derive_permit(entry: entries.Record, day: date) -> None:
+    # A revocation dated after the report day had not happened on that
+    # day: the permit still stood then, and the bay was not free.
+    revoked_on = helpers.row_text(entry, "revoked_on")
+    if entry["status"] == "revoked" and revoked_on > day.isoformat():
+        entry["status"] = "active"
     entry["live"] = bool(
         entry["status"] == "active"
         and helpers.row_text(entry, "starts_on")
@@ -164,12 +170,41 @@ def _derive_permit(entry: entries.Record, day: date) -> None:
     )
 
 
-list_permits = listing.row_lister(
-    "parking_permits|starts_on, id|bay_id:int? status:str? as_of:object",
-    "id, bay_id, holder_kind, staff_id, starts_on, ends_on, status, revoked_on",
-    ("choice:status;day;parent:bay_id:parking_bays", PERMIT_STATUSES),
-    derive=_derive_permit,
-)
+def list_permits(
+    store: Store,
+    *,
+    bay_id: int | None = None,
+    status: str | None = None,
+    as_of: object = None,
+) -> list[entries.Record]:
+    """Permits in the status they held on the as-of day.
+
+    The status filter matches that day's status, so a permit
+    revoked in April still lists as active in March and does not
+    list as revoked until its revocation day.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", PERMIT_STATUSES)
+    day = validation.as_of_day(as_of)
+    clauses: list[str] = []
+    params: list[object] = []
+    if bay_id is not None:
+        helpers.get_row(store.conn, "parking_bays", bay_id)
+        clauses.append("bay_id = ?")
+        params.append(bay_id)
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = store.conn.execute(
+        "SELECT id, bay_id, holder_kind, staff_id, starts_on, ends_on,"
+        f" status, revoked_on FROM parking_permits{where}"
+        " ORDER BY starts_on, id",
+        params,
+    ).fetchall()
+    permits = [dict(row) for row in rows]
+    for permit in permits:
+        _derive_permit(permit, day)
+    if status is not None:
+        permits = [permit for permit in permits if permit["status"] == status]
+    return permits
 
 
 def parking_report(

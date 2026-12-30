@@ -114,7 +114,7 @@ def test_acknowledgement_coverage_and_review(clinic):
     report = policies.policies_report(store, as_of="2026-02-10")
     assert report["totals"]["active_with_outstanding_acknowledgements"] == 1
     reviewed = policies.record_review(
-        store, ACTOR, policy["id"], review_due_on="2028-02-01", on="2027-01-15"
+        store, ACTOR, policy["id"], review_due_on="2028-02-01", on="2026-12-15"
     )
     assert reviewed["review_due_on"] == "2028-02-01"
     retired = policies.retire_policy(store, ACTOR, policy["id"], reason="Replaced by OPS-02")

@@ -94,5 +94,69 @@ MIGRATIONS: dict[int, list[str]] = {
     46: [
         "ALTER TABLE matter_disbursements ADD COLUMN payment_reversed_on TEXT",
         "ALTER TABLE client_expense_claims ADD COLUMN payment_reversed_on TEXT",
+        # The saved clinic currency table was created lazily outside
+        # the migrations, so it was missing from every table list
+        # derived from them (export/import table versions). Declare
+        # it here; IF NOT EXISTS keeps databases that already saved
+        # a currency, and the lazy creation stays for databases
+        # already marked 46 before this declaration landed.
+        "CREATE TABLE IF NOT EXISTS clinic_currency ("
+        "id INTEGER PRIMARY KEY CHECK (id = 1), currency TEXT NOT NULL)",
+    ],
+    # v47: dated money movements, one schema step for both.
+    # Each disbursement recovery and the write-off is its own
+    # movement row with the day it happened, so a recovery or
+    # write-off recorded in April no longer rewrites March's
+    # report, and several partial recoveries on different days
+    # each count from their own day. Rows recovered or written
+    # off before v47 have no movement: their day was never
+    # recorded and is not invented, so the detail view keeps
+    # their stored totals as the undated part. The same step
+    # adds the day a grant expense was voided: without it
+    # voiding a March expense in April rewrote March's spent
+    # total to zero, because the voided flag alone carried no
+    # month. Old voided rows keep NULL and stay out of totals.
+    47: [
+        "CREATE TABLE disbursement_movements ("
+        "id INTEGER PRIMARY KEY, "
+        "disbursement_id INTEGER NOT NULL REFERENCES matter_disbursements(id), "
+        "kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, "
+        "moved_on TEXT NOT NULL, created_at TEXT NOT NULL, "
+        "updated_at TEXT NOT NULL)",
+        "CREATE INDEX idx_disbursement_movements "
+        "ON disbursement_movements(disbursement_id, moved_on, id)",
+        "ALTER TABLE grant_expenses ADD COLUMN voided_on TEXT",
+    ],
+    # v48: the day a petty cash transaction was voided. Without
+    # it, voiding a March spend in April removed the spend from
+    # March's balance and spend window too, rewriting a closed
+    # month. Old voids keep NULL: their day was never recorded
+    # and is not invented, so they stay out of every balance.
+    48: ["ALTER TABLE petty_transactions ADD COLUMN voided_on TEXT"],
+    # v49: the day a disbursement / expense decision was reversed
+    # and which decision it reversed. Reversing used to erase
+    # decided_on and the approver, so reversing a March approval
+    # in April rewrote March's report to awaiting-decision with
+    # the committed money gone. Old reversed rows keep NULL: their
+    # reversal day was never recorded and is not invented.
+    49: [
+        "ALTER TABLE matter_disbursements ADD COLUMN decision_reversed_on TEXT",
+        "ALTER TABLE matter_disbursements ADD COLUMN reversed_decision TEXT",
+        "ALTER TABLE client_expense_claims ADD COLUMN decision_reversed_on TEXT",
+        "ALTER TABLE client_expense_claims ADD COLUMN reversed_decision TEXT",
+    ],
+    # v50: the days a supplier invoice was approved, disputed and
+    # returned from dispute, and a purchase order was cancelled.
+    # Without them a dispute recorded in January rewrote
+    # December's procurement report to disputed/unpaid zero,
+    # because the status alone carried no month (money case 11:
+    # a closed month never changes). Old rows keep NULL: their
+    # transition days were never recorded and are not invented,
+    # so they present with their stored status.
+    50: [
+        "ALTER TABLE supplier_invoices ADD COLUMN approved_on TEXT",
+        "ALTER TABLE supplier_invoices ADD COLUMN disputed_on TEXT",
+        "ALTER TABLE supplier_invoices ADD COLUMN dispute_returned_on TEXT",
+        "ALTER TABLE purchase_orders ADD COLUMN cancelled_on TEXT",
     ],
 }

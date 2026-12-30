@@ -63,6 +63,8 @@ def add_equipment(
     location_detail = validation.optional_text(location_detail, "location_detail", max_len=300)
     note = validation.optional_text(note, "note")
     installed = validation.optional_date(installed_on, "installed_on")
+    if installed is not None:
+        validation.require_not_future(installed, "installed_on")
     service = validation.optional_date(service_due_on, "service_due_on")
     helpers.require_order(service, installed, "service_due_on cannot be before installed_on")
     with store.write() as conn:
@@ -247,7 +249,9 @@ def close_drill(
     note: str = "",
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
-    day = validation.optional_date(closed_on, "closed_on") or date.today()
+    day = validation.require_not_future(
+        validation.optional_date(closed_on, "closed_on") or date.today(), "closed_on"
+    )
     note = validation.require_text(note, "note", max_len=500)
     with store.write() as conn:
         drill = helpers.get_row(conn, "fire_drills", drill_id)

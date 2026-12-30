@@ -231,6 +231,7 @@ def confirm_booking(
     actor, interpreter_name = helpers.actor_text(actor, interpreter_name, "interpreter_name")
     confirmation_ref = validation.require_text(confirmation_ref, "confirmation_ref", max_len=120)
     moment = validation.parse_datetime(at, "at") if at is not None else datetime.now(timezone.utc)
+    validation.require_moment_not_future(moment, "at")
     with store.write() as conn:
         booking = helpers.get_row(conn, "agency_interpreter_bookings", booking_id)
         if booking["status"] != "requested":
@@ -278,6 +279,7 @@ def resolve_booking(
         actor, outcome, "outcome", ("completed", "cancelled", "no_show")
     )
     moment = validation.parse_datetime(at, "at") if at is not None else datetime.now(timezone.utc)
+    validation.require_moment_not_future(moment, "at")
     reason = validation.optional_text(reason, "reason")
     if outcome == "cancelled" and not reason:
         raise ValidationError("cancelling an agency booking requires a reason")
@@ -291,8 +293,13 @@ def resolve_booking(
             raise StateError(f"agency booking {booking_id} is {booking['status']}")
         if outcome in ("completed", "no_show") and booking["status"] != "confirmed":
             raise RuleError(f"only a confirmed booking can be recorded {outcome}")
-        if outcome == "completed" and moment < datetime.fromisoformat(str(booking["starts_at"])):
-            raise ValidationError("a booking cannot complete before it starts")
+        if outcome in ("completed", "no_show") and moment < datetime.fromisoformat(
+            str(booking["starts_at"])
+        ):
+            raise ValidationError(
+                f"starts_at {booking['starts_at']} has not happened yet; "
+                f"a booking cannot be recorded {outcome} before it starts"
+            )
         final_cost = int(booking["cost_cents"])
         if outcome == "cancelled":
             final_cost = cost_cents if cost_cents is not None else 0

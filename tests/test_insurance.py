@@ -45,38 +45,41 @@ def test_activation_overlap_refused(clinic):
 
 
 def test_renewal_supersedes_on_activation(clinic):
-    current = _active(clinic)
     store = clinic["store"]
+    current = _policy(clinic, policy_ref="PI-2025", starts_on="2025-01-01", ends_on="2025-12-31")
+    current = insurance.transition_policy(
+        store, ACTOR, current["id"], to_status="active", on="2025-01-01"
+    )
     renewal = insurance.renew_policy(
         store,
         ACTOR,
         current["id"],
-        policy_ref="PI-2027",
-        starts_on="2027-01-01",
-        ends_on="2027-12-31",
+        policy_ref="PI-2026",
+        starts_on="2026-01-01",
+        ends_on="2026-12-31",
         premium_cents=255_000,
     )
     assert renewal["status"] == "draft"
     assert renewal["supersedes_id"] == current["id"]
     assert renewal["excess_cents"] == current["excess_cents"]
     assert renewal["insurer"] == current["insurer"]
-    listed = insurance.list_policies(store, status="active", as_of="2026-12-15")
+    listed = insurance.list_policies(store, status="active", as_of="2025-12-15")
     assert listed[0]["renewal_due"] and listed[0]["days_to_expiry"] == 16
     activated = insurance.transition_policy(
-        store, ACTOR, renewal["id"], to_status="active", on="2027-01-01"
+        store, ACTOR, renewal["id"], to_status="active", on="2026-01-01"
     )
     assert activated["status"] == "active"
-    old = insurance.list_policies(store, as_of="2027-01-02")
+    old = insurance.list_policies(store, as_of="2026-01-02")
     statuses = {p["policy_ref"]: p["status"] for p in old}
     # Non-overlapping renewal leaves the old policy active until it lapses.
-    assert statuses["PI-2026"] == "active"
+    assert statuses["PI-2025"] == "active"
     lapsed = insurance.transition_policy(
-        store, ACTOR, current["id"], to_status="lapsed", on="2027-01-02"
+        store, ACTOR, current["id"], to_status="lapsed", on="2026-01-02"
     )
     assert lapsed["status"] == "lapsed"
     with pytest.raises(StateError):
         insurance.transition_policy(
-            store, ACTOR, current["id"], to_status="active", on="2027-01-03"
+            store, ACTOR, current["id"], to_status="active", on="2026-01-03"
         )
 
 

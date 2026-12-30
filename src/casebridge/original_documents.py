@@ -106,10 +106,11 @@ def register_document(
     kind, description = helpers.choice_note(
         kind, "kind", DOCUMENT_KINDS, description, note_field="description"
     )
-    received = (
+    received = validation.require_not_future(
         validation.parse_date(received_on, "received_on")
         if received_on is not None
-        else date.today()
+        else date.today(),
+        "received_on",
     )
     storage_location = validation.require_text(storage_location, "storage_location", max_len=200)
     due = (
@@ -166,6 +167,7 @@ def move_document(
 ) -> Record:
     actor, storage_location = helpers.actor_text(actor, storage_location, "storage_location", 200)
     day, note = helpers.day_note(on, "on", note)
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         document = helpers.get_row(conn, "original_documents", document_id)
         helpers.require_status(
@@ -206,6 +208,7 @@ def return_document(
 ) -> Record:
     actor, returned_to = helpers.actor_text(actor, returned_to, "returned_to")
     day, note = helpers.day_note(on, "on", note)
+    validation.require_not_future(day, "on")
     if not identity_checked:
         raise ValidationError("returning an original requires a recorded identity check")
     with store.write() as conn:
@@ -250,7 +253,9 @@ def report_lost(
     store: Store, actor: str, document_id: int, *, staff_id: int, note: str, on: object = None
 ) -> Record:
     actor, note = helpers.actor_text(actor, note, "note")
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = validation.require_not_future(
+        validation.parse_date(on, "on") if on is not None else date.today(), "on"
+    )
     with store.write() as conn:
         document = helpers.get_row(conn, "original_documents", document_id)
         helpers.require_status(
@@ -281,6 +286,7 @@ def report_found(
 ) -> Record:
     actor, storage_location = helpers.actor_text(actor, storage_location, "storage_location", 200)
     day, note = helpers.day_note(on, "on", note)
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         document = helpers.get_row(conn, "original_documents", document_id)
         helpers.require_status(

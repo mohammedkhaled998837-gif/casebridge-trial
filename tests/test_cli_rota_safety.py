@@ -407,7 +407,7 @@ def test_rota_safety_cli_flow(tmp_path, capsys):
     # Health and metrics carry rota safety counts.
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["published_rota_periods"] == 1
     assert health["open_onboarding_cases"] == 1
     assert health["active_backup_jobs"] == 1

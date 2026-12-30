@@ -42,6 +42,7 @@ def request_check(
         if requested_on is not None
         else date.today()
     )
+    validation.require_not_future(day, "requested_on")
     due = (
         validation.parse_date(due_on, "due_on") if due_on is not None else day + timedelta(days=21)
     )
@@ -82,6 +83,7 @@ def transition_check(
         actor, to_status, "to_status", ("received", "verified", "failed")
     )
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     expires = validation.parse_date(expires_on, "expires_on") if expires_on is not None else None
     with store.write() as conn:
         check = helpers.get_row(conn, "volunteer_checks", check_id)
@@ -126,6 +128,7 @@ def transition_check(
 def expire_checks(store: Store, actor: str, *, as_of: object = None) -> entries.Record:
     """Sweep verified checks past their expiry into 'expired'."""
     actor, day = helpers.actor_day(actor, as_of, "as_of")
+    validation.require_not_future(day, "as_of")
     with store.write() as conn:
         expired = expire_sweep(
             conn,
@@ -201,6 +204,7 @@ def complete_event(
         event = helpers.get_row(conn, "recruitment_events", event_id)
         if event["status"] != "planned":
             raise StateError(f"event {event_id} is already {event['status']}")
+        validation.require_not_future(validation.parse_date(event["held_on"], "held_on"), "held_on")
         if event["capacity"] and attendees > event["capacity"]:
             raise RuleError(f"attendees {attendees} exceed venue capacity {event['capacity']}")
         helpers.update_fields(

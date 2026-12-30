@@ -135,9 +135,13 @@ def report_incident(
     description = validation.require_text(description, "description", max_len=2000)
     kind = validation.require_choice(kind, "kind", INCIDENT_KINDS)
     severity = validation.require_choice(severity, "severity", SEVERITIES)
-    occurred = validation.parse_date(occurred_on, "occurred_on")
+    occurred = validation.require_not_future(
+        validation.parse_date(occurred_on, "occurred_on"), "occurred_on"
+    )
     reported = (
-        validation.parse_date(reported_on, "reported_on")
+        validation.require_not_future(
+            validation.parse_date(reported_on, "reported_on"), "reported_on"
+        )
         if reported_on is not None
         else date.today()
     )
@@ -201,7 +205,9 @@ def record_external_report(
 ) -> Record:
     """Record that staff made the external report they flagged as required."""
     actor = helpers.require_actor(actor)
-    day = validation.parse_date(reported_on, "reported_on")
+    day = validation.require_not_future(
+        validation.parse_date(reported_on, "reported_on"), "reported_on"
+    )
     with store.write() as conn:
         incident = helpers.get_row(conn, "safety_incidents", incident_id)
         if not incident["external_report_required"]:
@@ -252,7 +258,11 @@ def complete_action(
     cancel: bool = False,
 ) -> Record:
     actor = helpers.require_actor(actor)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = (
+        validation.require_not_future(validation.parse_date(on, "on"), "on")
+        if on is not None
+        else date.today()
+    )
     completion_note = validation.optional_text(completion_note, "completion_note")
     with store.write() as conn:
         action = helpers.get_row(conn, "safety_actions", action_id)
@@ -283,7 +293,11 @@ def transition_incident(
 ) -> Record:
     actor = helpers.require_actor(actor)
     to_status = validation.require_choice(to_status, "status", INCIDENT_STATUSES)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = (
+        validation.require_not_future(validation.parse_date(on, "on"), "on")
+        if on is not None
+        else date.today()
+    )
     closure_note = validation.optional_text(closure_note, "closure_note")
     with store.write() as conn:
         incident = helpers.get_row(conn, "safety_incidents", incident_id)

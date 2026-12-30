@@ -76,7 +76,10 @@ def add_chemical(
     )
     note = validation.optional_text(note, "note")
     expires = validation.optional_iso(expires_on, "expires_on")
-    assessed = validation.optional_iso(last_assessed_on, "last_assessed_on")
+    assessed_day = validation.optional_date(last_assessed_on, "last_assessed_on")
+    if assessed_day is not None:
+        validation.require_not_future(assessed_day, "last_assessed_on")
+    assessed = assessed_day.isoformat() if assessed_day is not None else None
     with store.write() as conn:
         helpers.check_ref(conn, "premises", premises_id)
         helpers.require_unique_code(conn, "chemicals", code, "chemical")
@@ -124,6 +127,7 @@ def record_assessment(
         action_detail,
         "exposure_route/assessed_on/action_detail:500",
     )
+    validation.require_not_future(day, "assessed_on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         chemical = helpers.get_row(conn, "chemicals", chemical_id)
@@ -185,6 +189,7 @@ def move_stock(
     if delta_containers == 0:
         raise ValidationError("delta_containers cannot be zero")
     day = validation.parse_date(moved_on, "moved_on") if moved_on is not None else date.today()
+    validation.require_not_future(day, "moved_on")
     reason = validation.require_text(reason, "reason")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
@@ -236,6 +241,7 @@ def dispose_chemical(
         if disposed_on is not None
         else date.today()
     )
+    validation.require_not_future(day, "disposed_on")
     with store.write() as conn:
         chemical = helpers.get_row(conn, "chemicals", chemical_id)
         if chemical["status"] == "disposed":

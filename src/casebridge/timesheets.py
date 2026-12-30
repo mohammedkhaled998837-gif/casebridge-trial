@@ -124,6 +124,7 @@ def add_entry(
     note: str = "",
 ) -> helpers.Record:
     actor, day = helpers.actor_date(actor, work_date, "work_date")
+    validation.require_not_future(day, "work_date")
     max_day_minutes = validation.require_int(max_day_minutes, "max_day_minutes", 1, 1440)
     max_week_minutes = validation.require_int(max_week_minutes, "max_week_minutes", 1, 10080)
     minutes = validation.require_int(minutes, "minutes", minimum=1, maximum=1440)
@@ -173,6 +174,7 @@ def submit_timesheet(
     store: Store, actor: str, timesheet_id: int, *, on: object = None
 ) -> helpers.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         sheet = _editable_sheet(conn, timesheet_id)
         detail = timesheet_detail(conn, timesheet_id)
@@ -204,6 +206,7 @@ def decide_timesheet(
 ) -> helpers.Record:
     actor, decision = helpers.actor_choice(actor, decision, "decision", ("approved", "rejected"))
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     if decision == "rejected" and not note:
         raise ValidationError("rejecting a timesheet needs a note")
@@ -233,6 +236,7 @@ def lock_timesheet(
     store: Store, actor: str, timesheet_id: int, *, on: object = None
 ) -> helpers.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         sheet = helpers.get_row(conn, "timesheets", timesheet_id)
         if sheet["status"] != "approved":
@@ -289,6 +293,8 @@ def copy_week(
             raise RuleError(f"day exceeds the clinic limit max_day_minutes={max_day_minutes}")
         if sum(per_day.values()) > max_week_minutes:
             raise RuleError(f"week exceeds the clinic limit max_week_minutes={max_week_minutes}")
+        latest = max(helpers.row_date(entry, "work_date") + shift for entry in entries)
+        validation.require_not_future(latest, "work_date")
         for entry in entries:
             new_day = helpers.row_date(entry, "work_date") + shift
             helpers.insert_fields(

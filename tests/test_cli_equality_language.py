@@ -411,6 +411,6 @@ def test_equality_language_cli_flow(tmp_path, capsys):
     capsys.readouterr()
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["counts"]["funder_report_packs"] == 1
     assert health["active_supervision_arrangements"] == 1

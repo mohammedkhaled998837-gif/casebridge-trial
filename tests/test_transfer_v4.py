@@ -68,7 +68,7 @@ def _seed_volunteers_funding(clinic):
 def test_v4_round_trip(clinic, tmp_path):
     _seed_volunteers_funding(clinic)
     bundle = transfer.export_bundle(clinic["store"])
-    assert bundle["schema_version"] == 46
+    assert bundle["schema_version"] == 50
     for table in ("programmes", "volunteers", "grants", "feedback_responses", "retention_items"):
         assert bundle["tables"][table], table
     target = Store(tmp_path / "imported.db")

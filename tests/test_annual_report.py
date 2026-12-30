@@ -40,7 +40,7 @@ def _ready_report(clinic):
             ACTOR,
             figure["id"],
             verified_by_staff_id=clinic["supervisor"]["id"],
-            on="2027-02-01",
+            on="2026-12-01",
         )
     return report
 
@@ -128,7 +128,7 @@ def test_approval_publication_gates_and_freeze(clinic, tmp_path):
         report["id"],
         to_status="approved",
         approved_by_board_member_id=member["id"],
-        on="2027-02-15",
+        on="2026-12-15",
     )
     assert approved["readiness"]["ready"] is True
     with pytest.raises(StateError, match="frozen"):
@@ -137,12 +137,12 @@ def test_approval_publication_gates_and_freeze(clinic, tmp_path):
         )
     with pytest.raises(RuleError, match="before approval"):
         annual_report.transition_report(
-            store, ACTOR, report["id"], to_status="published", on="2027-02-01"
+            store, ACTOR, report["id"], to_status="published", on="2026-12-01"
         )
     published = annual_report.transition_report(
-        store, ACTOR, report["id"], to_status="published", on="2027-03-01"
+        store, ACTOR, report["id"], to_status="published", on="2026-12-20"
     )
-    assert published["published_on"] == "2027-03-01"
+    assert published["published_on"] == "2026-12-20"
     pack = annual_pack.data_pack(store, report["id"])
     assert pack["report"]["status"] == "published"
     markdown = annual_pack.render_markdown(pack)
@@ -244,7 +244,7 @@ def _approved_report_with_closed_matter(clinic):
         report["id"],
         to_status="approved",
         approved_by_board_member_id=member["id"],
-        on="2027-02-15",
+        on="2026-12-15",
     )
     return report, matter
 
@@ -297,7 +297,7 @@ def test_pack_export_refuses_breakdown_mismatch_until_reviewed(clinic, tmp_path)
         report["id"],
         to_status="approved",
         approved_by_board_member_id=member["id"],
-        on="2027-02-20",
+        on="2026-12-20",
     )
     pack = annual_pack.data_pack(store, report["id"])
     assert pack["matters_closed_by_outcome"] == {}
@@ -326,5 +326,5 @@ def test_approval_refuses_breakdown_that_does_not_add_up(clinic):
             report["id"],
             to_status="approved",
             approved_by_board_member_id=member["id"],
-            on="2027-02-15",
+            on="2026-12-15",
         )

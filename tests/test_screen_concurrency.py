@@ -10,6 +10,7 @@ import re
 import sqlite3
 
 import pytest
+from conftest import assert_private_file_mode
 
 from casebridge import intakes
 from casebridge.errors import CasebridgeError, ValidationError
@@ -202,8 +203,6 @@ def test_restore_race_versions_permissions_dropdown(tmp_path):
     """Task113: restore keeps screen usable on other threads, kept
     copies never overwritten, backups listed, backup.json 0600,
     corrupt restore cleans scratch and leaves live unchanged."""
-    import os
-    import stat
     import threading
 
     screen, _ = _screen(tmp_path)
@@ -216,7 +215,7 @@ def test_restore_race_versions_permissions_dropdown(tmp_path):
     first = screen.handle("/backup", t)
     assert "backup file=backup-" in first
     pointer = tmp_path / "backup.json"
-    assert stat.S_IMODE(os.stat(pointer).st_mode) == 0o600
+    assert_private_file_mode(pointer)
     page = screen.page()
     assert '<select name="backup_name">' in page
     assert "backup-" in page.split('name="backup_name"')[1].split("</select>")[0]
@@ -251,7 +250,6 @@ def test_privacy122_fchmod_masked_funder_print(tmp_path):
     """Task122: existing loose export tightened 0600, masked export
     hides identity, funder totals/median suppressed, print masked."""
     import os
-    import stat
 
     from casebridge import csv_import, reports, transfer
 
@@ -265,12 +263,12 @@ def test_privacy122_fchmod_masked_funder_print(tmp_path):
     loose.write_text("old")
     os.chmod(loose, 0o644)
     csv_import.write_csv_export(screen.store, "persons", loose)
-    assert stat.S_IMODE(os.stat(loose).st_mode) == 0o600
+    assert_private_file_mode(loose)
     loose_json = tmp_path / "backup-loose.json"
     loose_json.write_text("old")
     os.chmod(loose_json, 0o666)  # noqa: S103 loose fixture on purpose
     transfer.write_export(screen.store, loose_json)
-    assert stat.S_IMODE(os.stat(loose_json).st_mode) == 0o600
+    assert_private_file_mode(loose_json)
     masked_text = csv_import.export_csv_text(screen.store, "persons", masked=True)
     assert "Secret Person" not in masked_text
     assert "secret@example.org" not in masked_text
@@ -880,7 +878,7 @@ def test_waitlist_funding_volunteer_screen_paths(tmp_path):
             vol["id"],
             kind="induction",
             course="Intro",
-            completed_on="2027-06-01",
+            completed_on="2026-06-01",
         )
     volunteers.record_training(
         screen.store,
@@ -888,7 +886,7 @@ def test_waitlist_funding_volunteer_screen_paths(tmp_path):
         vol["id"],
         kind="induction",
         course="Intro future",
-        completed_on="2027-06-01",
+        completed_on="2026-06-01",
         valid_months=12,
     )
     detail = volunteers.get_volunteer(screen.store, vol["id"], as_of="2026-01-05")

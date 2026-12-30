@@ -43,7 +43,9 @@ def _enqueue(
     """Place a screened intake on its issue-area queue (or a named one)."""
     actor = helpers.require_actor(actor)
     validated = _weights(weights)
-    enqueued = validation.parse_date(enqueued_on, "enqueued_on")
+    enqueued = validation.require_not_future(
+        validation.parse_date(enqueued_on, "enqueued_on"), "enqueued_on"
+    )
     with store.write() as conn:
         intake = helpers.get_row(conn, "intakes", intake_id)
         if intake["status"] not in QUEUEABLE_INTAKE_STATUSES:
@@ -112,16 +114,26 @@ def _list_waitlist(
 ) -> list[Record]:
     """Entries ranked by triage score, then longest waiting, then id."""
     validated = _weights(weights)
+    day = validation.as_of_day(as_of)
+    if queue is not None:
+        validation.require_choice(queue, "queue", validation.ISSUE_AREAS)
+    if status is not None:
+        validation.require_choice(status, "status", WAITLIST_STATUSES)
     entries = listing.detail_list(
         store,
         "waitlist_entries|id",
         lambda conn, entry_id, as_of: _entry_detail(conn, entry_id, as_of, validated),
-        (
-            ("day", as_of),
-            ("choice", "queue", queue, validation.ISSUE_AREAS),
-            ("choice", "status", status, WAITLIST_STATUSES),
-        ),
+        (("day", day), ("clause_date", "enqueued_on <= ?", day, "as_of"), ("eq", "queue", queue)),
     )
+    for entry in entries:
+        # An offer made after the report day had not happened yet on
+        # that day: the entry was still waiting, with no offer dates.
+        if entry["status"] == "offered" and str(entry["offered_on"] or "") > day.isoformat():
+            entry["status"] = "waiting"
+            entry["offered_on"] = None
+            entry["offer_expires_on"] = None
+    if status is not None:
+        entries = [entry for entry in entries if entry["status"] == status]
     entries.sort(key=lambda e: (-e["score"], e["enqueued_on"], e["id"]))
     for position, entry in enumerate(entries, start=1):
         entry["position"] = position
@@ -158,7 +170,9 @@ def _offer_next(
     """
     actor = helpers.require_actor(actor)
     validated = _weights(weights)
-    offered = validation.parse_date(offered_on, "offered_on")
+    offered = validation.require_not_future(
+        validation.parse_date(offered_on, "offered_on"), "offered_on"
+    )
     if valid_days is None:
         raise RuleError(
             "valid_days is a clinic choice; state how long the offer stays open, none is assumed"
@@ -178,7 +192,11 @@ def _offer_next(
         for entry in ranked:
             if offered.isoformat() < str(entry["enqueued_on"]):
                 raise RuleError("offered_on cannot be before the entry was enqueued")
-            reason = _offerable(entry)
+            # The ranked view presents an entry offered after the
+            # offered day as waiting then; a new offer must still not
+            # overwrite an offer that already stands today.
+            raw_status = helpers.get_row(conn, "waitlist_entries", int(entry["id"]))["status"]
+            reason = f"entry is {raw_status}" if raw_status != "waiting" else _offerable(entry)
             if reason is None:
                 chosen = entry
                 break
@@ -210,7 +228,7 @@ def _offer_next(
 def expire_offers(store: Store, actor: str, *, as_of: object) -> Record:
     """Return lapsed offers to waiting, keeping original aging credit."""
     actor = helpers.require_actor(actor)
-    day = validation.parse_date(as_of, "as_of")
+    day = validation.require_not_future(validation.parse_date(as_of, "as_of"), "as_of")
     with store.write() as conn:
         expired = expire_sweep(
             conn,
@@ -241,7 +259,9 @@ def _accept_offer(
 
     actor = helpers.require_actor(actor)
     validated = _weights(weights)
-    opened = validation.parse_date(opened_on, "opened_on")
+    opened = validation.require_not_future(
+        validation.parse_date(opened_on, "opened_on"), "opened_on"
+    )
     with store.write() as conn:
         entry = helpers.get_row(conn, "waitlist_entries", entry_id)
         if entry["status"] != "offered":
@@ -293,11 +313,17 @@ def waitlist_report(store: Store, *, as_of: object = None) -> list[Record]:
     day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
     rows = store.conn.execute(
         "SELECT queue,"
-        " SUM(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS waiting,"
-        " SUM(CASE WHEN status = 'offered' THEN 1 ELSE 0 END) AS offered,"
+        " SUM(CASE WHEN status = 'waiting'"
+        " OR (status = 'offered' AND offered_on > ?) THEN 1 ELSE 0 END) AS waiting,"
+        " SUM(CASE WHEN status = 'offered' AND offered_on <= ?"
+        " THEN 1 ELSE 0 END) AS offered,"
         " SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END) AS accepted,"
-        " MIN(CASE WHEN status = 'waiting' THEN enqueued_on END) AS longest_waiting_since"
-        " FROM waitlist_entries GROUP BY queue ORDER BY queue"
+        " MIN(CASE WHEN status = 'waiting'"
+        " OR (status = 'offered' AND offered_on > ?) THEN enqueued_on END)"
+        " AS longest_waiting_since"
+        " FROM waitlist_entries WHERE enqueued_on <= ?"
+        " GROUP BY queue ORDER BY queue",
+        (day.isoformat(), day.isoformat(), day.isoformat(), day.isoformat()),
     ).fetchall()
     report = helpers.rows_dict(rows)
     for row in report:

@@ -10,32 +10,34 @@ import html
 import sqlite3
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from . import attention
+from . import attention, settings
 from .errors import CasebridgeError
-from .screen_common import _cancel_confirm_label
+from .screen_common import _cancel_confirm_label, _clinic_timezone
 from .validation import parse_date
 
 
 def _today(screen: Any) -> date:
+    # Choices not entered yet (or unreadable): local date, no guess.
+    # A chosen zone the installed tzdata cannot resolve (Windows
+    # without the tzdata package) must not crash the today page or
+    # move its deadlines: fall back to the device date the same way.
     try:
-        tz_name = screen.choices().clinic_timezone
-    except CasebridgeError:  # choices not entered yet: local date, no guess
-        tz_name = ""
-    if tz_name:
-        return datetime.now(ZoneInfo(tz_name)).date()
+        zone = settings.clinic_zone(_clinic_timezone(screen))
+    except CasebridgeError:
+        zone = None
+    if zone is not None:
+        return datetime.now(zone).date()
     return date.today()
 
 
 def _zone(screen: Any) -> tzinfo:
-    try:
-        tz_name = screen.choices().clinic_timezone
-    except CasebridgeError:  # choices not entered yet
-        tz_name = ""
     # timezone.utc, not ZoneInfo("UTC"): the fallback must work even
     # where no IANA database is installed (Windows without tzdata).
-    return ZoneInfo(tz_name) if tz_name else timezone.utc
+    try:
+        return settings.clinic_zone(_clinic_timezone(screen)) or timezone.utc
+    except CasebridgeError:
+        return timezone.utc
 
 
 def _local_start(raw: str, zone: tzinfo) -> datetime:

@@ -154,6 +154,6 @@ def test_gas_vents_cli_flow(tmp_path, capsys):
 
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["fire_dampers_out_of_service"] == 1
     assert health["gas_detectors_out_of_service"] == 0

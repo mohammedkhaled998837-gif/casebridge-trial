@@ -65,7 +65,7 @@ def test_v12_round_trip(clinic, tmp_path):
         store, ACTOR, grant_id=grant["id"], title="Two", depends_on_id=first["id"]
     )
     bundle = transfer.export_bundle(store)
-    assert bundle["schema_version"] == 46
+    assert bundle["schema_version"] == 50
     fresh = Store(tmp_path / "fresh.db")
     try:
         counts = transfer.import_bundle(fresh, ACTOR, bundle)["counts"]

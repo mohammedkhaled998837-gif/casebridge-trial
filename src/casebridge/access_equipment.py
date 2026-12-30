@@ -57,7 +57,10 @@ def add_equipment(
     location_detail, note = helpers.optional_pair(
         location_detail, "location_detail", note, "note", first_max=300
     )
-    inspected = validation.optional_iso(last_inspected_on, "last_inspected_on")
+    inspected_day = validation.optional_date(last_inspected_on, "last_inspected_on")
+    if inspected_day is not None:
+        validation.require_not_future(inspected_day, "last_inspected_on")
+    inspected = inspected_day.isoformat() if inspected_day is not None else None
     with store.write() as conn:
         helpers.check_ref(conn, "premises", premises_id)
         if helpers.first_row(conn, "SELECT id FROM access_equipment WHERE code = ?", (code,)):
@@ -99,6 +102,7 @@ def record_inspection(
         defect_detail,
         "outcome/inspected_on/defect_detail:500",
     )
+    validation.require_not_future(day, "inspected_on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         equipment = helpers.get_row(conn, "access_equipment", equipment_id)

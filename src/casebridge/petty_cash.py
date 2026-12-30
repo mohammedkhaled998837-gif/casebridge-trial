@@ -27,12 +27,18 @@ CATEGORIES = tuple("postage travel stationery refreshments cleaning client_expen
 def _balance(conn: entries.Conn, float_id: int, as_of: date | None = None) -> int:
     # A balance as of a day counts movements up to that day only:
     # [start, as_of] by occurred date, never a later movement.
+    # A void dated after the as-of day has not happened yet on
+    # that day, so the transaction still counts then; an old
+    # void with no recorded day stays out of every balance.
+    day = as_of.isoformat() if as_of else None
     row = conn.execute(
         "SELECT COALESCE(SUM(CASE kind WHEN 'spend' THEN -amount_cents"
         " ELSE amount_cents END), 0) FROM petty_transactions"
-        " WHERE float_id = ? AND status = 'recorded'"
+        " WHERE float_id = ?"
+        " AND (status = 'recorded'"
+        " OR (status = 'void' AND voided_on IS NOT NULL AND ? IS NOT NULL AND voided_on > ?))"
         " AND (? IS NULL OR occurred_on <= ?)",
-        (float_id, as_of.isoformat() if as_of else None, as_of.isoformat() if as_of else None),
+        (float_id, day, day, day, day),
     ).fetchone()
     return int(row[0])
 
@@ -45,6 +51,9 @@ def _float_flags(conn: entries.Conn, petty: entries.Record, day: date, float_id:
         petty["premises_name"] = None
     petty["balance_cents"] = _balance(conn, float_id, as_of=day)
     transactions = helpers.child_rows(conn, "petty_transactions|float_id|occurred_on, id", float_id)
+    for txn in transactions:
+        if txn["status"] == "void" and txn["voided_on"] and str(txn["voided_on"]) > day.isoformat():
+            txn["status"] = "recorded"
     petty.update(transactions=transactions, transaction_count=len(transactions))
     reconciliations = helpers.child_rows(
         conn, "petty_reconciliations|float_id|counted_on, id", float_id
@@ -208,14 +217,18 @@ def record_transaction(
 
 
 def void_transaction(
-    store: Store, actor: str, transaction_id: int, *, reason: str
+    store: Store, actor: str, transaction_id: int, *, reason: str, voided_on: object = None
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
     reason = validation.require_text(reason, "reason")
+    day = validation.require_not_future(
+        validation.optional_date(voided_on, "voided_on") or date.today(), "voided_on"
+    )
     with store.write() as conn:
         txn = helpers.get_row(conn, "petty_transactions", transaction_id)
         if txn["status"] != "recorded":
             raise StateError(f"transaction {transaction_id} is already void")
+        validation.require_order(day, txn["occurred_on"], "voided_on cannot be before occurred_on")
         petty = helpers.get_row(conn, "petty_floats", helpers.row_int(txn, "float_id"))
         if petty["status"] != "active":
             raise StateError(f"float {txn['float_id']} is closed")
@@ -225,7 +238,11 @@ def void_transaction(
         ):
             raise RuleError("voiding this transaction would take the float below zero")
         helpers.update_fields(
-            conn, "petty_transactions", transaction_id, "status void_reason", ("void", reason)
+            conn,
+            "petty_transactions",
+            transaction_id,
+            "status void_reason voided_on",
+            ("void", reason, day.isoformat()),
         )
         helpers.audit(
             conn, actor, "petty.transaction_void", "petty_transactions", transaction_id, ""
@@ -258,7 +275,10 @@ def reconcile_float(
         helpers.active_staff(conn, counter_staff_id)
         if counter_staff_id == helpers.row_int(petty, "custodian_staff_id"):
             raise RuleError("the custodian cannot reconcile their own float")
-        expected = _balance(conn, float_id)
+        # The count is judged against the balance on the counted
+        # day: a later movement has not happened yet on that day,
+        # so it cannot create a variance in an earlier month.
+        expected = _balance(conn, float_id, as_of=day)
         variance = counted_cents - expected
         status = "balanced" if variance == 0 else "variance"
         rec_id = helpers.insert_fields(

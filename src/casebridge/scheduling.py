@@ -178,6 +178,10 @@ def resolve_appointment(
         appointment = helpers.get_row(conn, "appointments", appointment_id)
         if appointment["status"] != "scheduled":
             raise StateError(f"appointment {appointment_id} is already {appointment['status']}")
+        if outcome in ("completed", "no_show"):
+            validation.require_moment_not_future(
+                datetime.fromisoformat(appointment["starts_at"]), "starts_at"
+            )
         conn.execute("UPDATE appointments SET status = ? WHERE id = ?", (outcome, appointment_id))
         if outcome == "cancelled":
             conn.execute(
@@ -217,7 +221,7 @@ def add_referral(
         else organisation.strip()
     )
     reason = validation.require_text(reason, "reason", max_len=1000)
-    sent = validation.parse_date(sent_on, "sent_on")
+    sent = validation.require_not_future(validation.parse_date(sent_on, "sent_on"), "sent_on")
     follow = (
         validation.parse_date(follow_up_on, "follow_up_on") if follow_up_on is not None else None
     )

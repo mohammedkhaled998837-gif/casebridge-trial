@@ -3,7 +3,7 @@
 from datetime import date
 
 from . import entries, helpers, listing, validation
-from .donations import donation_detail, donor_detail, list_appeals
+from .donations import donation_detail, donor_detail, list_appeals, received_donations_as_of
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
@@ -17,6 +17,7 @@ def thank_donation(
     store: Store, actor: str, donation_id: int, *, on: object = None
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         donation = helpers.get_row(conn, "donations", donation_id)
         if donation["status"] != "received":
@@ -78,9 +79,7 @@ def pledge_detail(
 ) -> entries.Record:
     pledge = helpers.row_dict(helpers.get_row(conn, "donation_pledges", pledge_id))
     day = as_of or date.today()
-    pledge["paid_cents"] = helpers.sum_rows(
-        conn, "amount_cents", "donations WHERE pledge_id = ? AND status = 'received'", (pledge_id,)
-    )
+    pledge["paid_cents"] = received_donations_as_of(conn, "pledge_id", pledge_id, day)[0]
     pledge["overdue"] = bool(
         pledge["status"] == "active" and date.fromisoformat(str(pledge["next_due_on"])) < day
     )

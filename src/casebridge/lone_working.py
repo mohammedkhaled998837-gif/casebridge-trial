@@ -27,6 +27,19 @@ def _parse(value: object, field: str) -> datetime:
     return validation.parse_datetime(value, field)
 
 
+def _happened(at: object) -> datetime:
+    """The moment a session step happened; it cannot be tomorrow.
+
+    Starting, checking in, completing, cancelling and escalating are
+    steps recorded as already done, so a future ``at`` would clear an
+    overdue session from today's board for a step that has not
+    happened. Planning a session ahead stays legitimate and never
+    passes through here.
+    """
+    moment = _parse(at, "at") if at is not None else datetime.now(timezone.utc)
+    return validation.require_moment_not_future(moment, "at")
+
+
 def _session_flags(
     conn: entries.Conn, session: entries.Record, moment: datetime, session_id: int
 ) -> None:
@@ -145,7 +158,7 @@ def start_session(
     store: Store, actor: str, session_id: int, *, at: object = None, note: str = ""
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
-    moment = _parse(at, "at") if at is not None else datetime.now(timezone.utc)
+    moment = _happened(at)
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         session = helpers.get_row(conn, "lone_work_sessions", session_id)
@@ -176,7 +189,7 @@ def check_in(
 ) -> entries.Record:
     """Record a check-in; optionally extend the expected return."""
     actor = helpers.require_actor(actor)
-    moment = _parse(at, "at") if at is not None else datetime.now(timezone.utc)
+    moment = _happened(at)
     new_expected = _parse(expected_back_at, "expected_back_at") if expected_back_at else None
     note = validation.optional_text(note, "note")
     with store.write() as conn:
@@ -224,7 +237,7 @@ def complete_session(
     store: Store, actor: str, session_id: int, *, at: object = None, note: str = ""
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
-    moment = _parse(at, "at") if at is not None else datetime.now(timezone.utc)
+    moment = _happened(at)
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         session = helpers.get_row(conn, "lone_work_sessions", session_id)
@@ -258,7 +271,7 @@ def cancel_session(
     store: Store, actor: str, session_id: int, *, reason: str, at: object = None
 ) -> entries.Record:
     actor, reason = helpers.actor_text(actor, reason, "reason")
-    moment = _parse(at, "at") if at is not None else datetime.now(timezone.utc)
+    moment = _happened(at)
     with store.write() as conn:
         session = helpers.get_row(conn, "lone_work_sessions", session_id)
         if session["status"] != "planned":
@@ -284,7 +297,7 @@ def escalate_session(
 ) -> entries.Record:
     """Buddy or supervisor escalates an overdue session."""
     actor = helpers.require_actor(actor)
-    moment = _parse(at, "at") if at is not None else datetime.now(timezone.utc)
+    moment = _happened(at)
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         session = helpers.get_row(conn, "lone_work_sessions", session_id)

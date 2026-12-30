@@ -1,5 +1,5 @@
 import pytest
-from conftest import ACTOR, make_matter
+from conftest import ACTOR, assert_private_file_mode, make_matter
 
 from casebridge import matters, reports
 from casebridge.errors import RuleError, StateError, ValidationError
@@ -99,10 +99,7 @@ def test_funder_csv_preserves_suppression(clinic, tmp_path):
     assert "intakes_by_issue,housing,,yes" in text
     assert "matters_closed_by_issue_and_outcome,housing:advice_only,,yes" in text
     assert "Sam Lee" not in text
-    import os
-    import stat
-
-    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+    assert_private_file_mode(target)
 
 
 def test_outcome_and_interpreter_hours_reports(clinic):

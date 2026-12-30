@@ -213,6 +213,7 @@ def record_visit_outcome(
                 if completed_on is not None
                 else validation.parse_date(visit["scheduled_on"], "scheduled_on")
             )
+            validation.require_not_future(done, "completed_on")
             if done.isoformat() < str(visit["scheduled_on"]):
                 raise ValidationError("completed_on cannot be before scheduled_on")
         elif completed_on is not None:
@@ -259,6 +260,7 @@ def report_issue(
         if reported_on is not None
         else date.today()
     )
+    validation.require_not_future(day, "reported_on")
     if premises_id is None and schedule_id is None:
         raise ValidationError("a cleaning issue needs a premises or a schedule")
     with store.write() as conn:
@@ -299,6 +301,7 @@ def resolve_issue(
         if resolved_on is not None
         else date.today()
     )
+    validation.require_not_future(day, "resolved_on")
     with store.write() as conn:
         issue = helpers.get_row(conn, "cleaning_issues", issue_id)
         helpers.require_status(

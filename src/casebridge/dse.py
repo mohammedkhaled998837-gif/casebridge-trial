@@ -52,6 +52,7 @@ def add_assessment(
         workstation_code,
         "outcome/assessed_on/workstation_code:60",
     )
+    validation.require_not_future(day, "assessed_on")
     review_interval_days = validation.require_int(
         review_interval_days, "review_interval_days", minimum=1, maximum=3650
     )
@@ -123,6 +124,7 @@ def complete_action(
     store: Store, actor: str, action_id: int, *, completed_on: object = None, note: str = ""
 ) -> entries.Record:
     actor, day, note = helpers.actor_day_note(actor, completed_on, "completed_on", note)
+    validation.require_not_future(day, "completed_on")
     with store.write() as conn:
         action = helpers.get_row(conn, "dse_actions", action_id)
         if action["status"] != "open":

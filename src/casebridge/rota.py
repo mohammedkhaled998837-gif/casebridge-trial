@@ -134,6 +134,10 @@ def transition_period(
     actor, to_status, day, note = helpers.transition_inputs(
         actor, to_status, PERIOD_STATUSES, on, note, "status/on/note"
     )
+    if to_status in ("published", "closed"):
+        # Publishing or closing already happened; cancelling a plan
+        # ahead stays a legitimate plan change.
+        validation.require_not_future(day, "on")
     with store.write() as conn:
         period = helpers.get_row(conn, "rota_periods", period_id)
         current = str(period["status"])

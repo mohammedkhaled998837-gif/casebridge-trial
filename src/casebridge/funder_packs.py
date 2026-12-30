@@ -264,6 +264,7 @@ def transition_pack(
     actor, status, day, ref = helpers.transition_inputs(
         actor, to_status, PACK_STATUSES, on, submitted_ref, "status/on/submitted_ref:300"
     )
+    validation.require_not_future(day, "on")
     fb = validation.optional_text(feedback, "feedback")
     with store.write() as conn:
         row = helpers.get_row(conn, "funder_report_packs", pack_id)

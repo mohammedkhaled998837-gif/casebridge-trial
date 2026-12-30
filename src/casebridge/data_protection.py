@@ -52,7 +52,9 @@ def add_request(
 ) -> Record:
     actor, kind = helpers.actor_choice(actor, kind, "kind", REQUEST_KINDS)
     requester_name = validation.require_text(requester_name, "requester_name")
-    received = validation.optional_date(received_on, "received_on") or date.today()
+    received = validation.require_not_future(
+        validation.optional_date(received_on, "received_on") or date.today(), "received_on"
+    )
     reference = validation.optional_text(reference, "reference", max_len=80).upper()
     due_days = validation.require_int(due_days, "due_days", minimum=1, maximum=90)
     due = received + timedelta(days=due_days)
@@ -106,7 +108,7 @@ def verify_identity(
     store: Store, actor: str, request_id: int, *, method: str, on: object = None
 ) -> Record:
     actor, method = helpers.actor_text(actor, method, "method", 200)
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         record = helpers.get_row(conn, "data_requests", request_id)
         if record["status"] not in OPEN_REQUEST_STATUSES:
@@ -141,7 +143,7 @@ def extend_request(
     """Extend an open request, but only before its current deadline."""
     actor, extension_days = helpers.actor_int(actor, extension_days, "extension_days", 1, 60)
     reason = validation.require_text(reason, "reason", max_len=1000)
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         record = helpers.get_row(conn, "data_requests", request_id)
         if record["status"] not in OPEN_REQUEST_STATUSES:
@@ -222,6 +224,7 @@ def transition_request(
         outcome_note,
         "to_status/on/outcome_note:2000",
     )
+    validation.require_not_future(day, "on")
     if to_status in ("completed", "refused") and not outcome_note:
         raise ValidationError(f"marking a request {to_status} needs an outcome note")
     with store.write() as conn:

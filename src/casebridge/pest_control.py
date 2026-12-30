@@ -51,7 +51,11 @@ def add_contract(
     pest = validation.require_choice(pest, "pest", PESTS)
     visit_interval_days = validation.require_int(visit_interval_days, "visit_interval_days", 7, 365)
     last = (
-        validation.parse_date(last_visit_on, "last_visit_on") if last_visit_on is not None else None
+        validation.require_not_future(
+            validation.parse_date(last_visit_on, "last_visit_on"), "last_visit_on"
+        )
+        if last_visit_on is not None
+        else None
     )
     contractor_detail = validation.optional_text(
         contractor_detail, "contractor_detail", max_len=300
@@ -91,6 +95,7 @@ def record_visit(
     actor, activity_found, day = helpers.choice_day_inputs(
         actor, activity_found, ACTIVITIES, visited_on, "activity_found/visited_on"
     )
+    validation.require_not_future(day, "visited_on")
     treatment_detail = validation.optional_text(treatment_detail, "treatment_detail", max_len=500)
     if activity_found == "high" and not treatment_detail:
         raise ValidationError("high activity requires a treatment record")

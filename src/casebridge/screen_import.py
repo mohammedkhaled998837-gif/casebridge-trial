@@ -7,7 +7,7 @@ from typing import Any
 
 from . import csv_import, intakes
 from .errors import CasebridgeError
-from .import_files import decode_csv_bytes
+from .import_files import decode_csv_bytes, shield_csv_nul
 from .screen_common import _clinic_currency, _int_field, _looks_like_cp1256_mojibake, _picker
 
 
@@ -102,10 +102,14 @@ def handle_import(
             if ";" in header_line and "," not in header_line
             else ","
         )
-        csv_rows = [
-            list(row) for row in csv.reader(io.StringIO(text.lstrip("\ufeff")), delimiter=delimiter)
-        ]
+        # Shield NUL from the parser (Python 3.10 refuses the whole
+        # line); the preview already names the bad cell, and the
+        # sample rows shown here mark it with the replacement char.
+        parse_text, nul_sentinel = shield_csv_nul(text.lstrip("\ufeff"))
+        csv_rows = [list(row) for row in csv.reader(io.StringIO(parse_text), delimiter=delimiter)]
         shown = " | ".join(", ".join(row) for row in csv_rows[1:4])
+        if nul_sentinel:
+            shown = shown.replace(nul_sentinel, "\ufffd")
         problems = [str(failure["message"]) for failure in result["failures"]]
         return (
             f"preview: {result['imported'] + result['failed']} data rows "

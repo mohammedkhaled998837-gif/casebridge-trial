@@ -69,6 +69,7 @@ def transition_module(
     actor, status, day = helpers.choice_day_inputs(
         actor, to_status, MODULE_STATUSES, on, "status/on"
     )
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         row = helpers.get_row(conn, "education_modules", module_id)
         allowed = helpers.transitions("draft>active,retired;active>retired;retired>")
@@ -95,6 +96,7 @@ def review_module(
 ) -> entries.Record:
     actor, due = helpers.actor_date(actor, review_due_on, "review_due_on")
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     helpers.require_order(
         due, day, "next review due date must be after the review date", strict=True, error=RuleError
     )
@@ -256,6 +258,7 @@ def transition_session(
     actor, status, day = helpers.choice_day_inputs(
         actor, to_status, SESSION_STATUSES, on, "status/on"
     )
+    validation.require_not_future(day, "on")
     attendance = (
         validation.require_int(actual_attendance, "actual_attendance", minimum=0, maximum=100000)
         if actual_attendance is not None

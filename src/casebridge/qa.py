@@ -122,7 +122,11 @@ def record_item(
     if result == "pending":
         raise ValidationError("result must be pass, fail, or not_applicable")
     item_key = validation.require_text(item_key, "item_key", max_len=80)
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = (
+        validation.require_not_future(validation.parse_date(on, "on"), "on")
+        if on is not None
+        else date.today()
+    )
     with store.write() as conn:
         review = helpers.fetch_status(
             conn, "qa_reviews", review_id, "scheduled|in_progress", "QA review"
@@ -175,6 +179,7 @@ def complete_action(
     store: Store, actor: str, action_id: int, *, completed_on: object, note: str = ""
 ) -> Record:
     actor, completed = helpers.actor_date(actor, completed_on, "completed_on")
+    validation.require_not_future(completed, "completed_on")
     with store.write() as conn:
         helpers.fetch_status(conn, "qa_actions", action_id, "open", "QA action")
         helpers.update_fields(
@@ -199,7 +204,9 @@ def complete_review(
 ) -> Record:
     """Finish scoring. Failures move the review to action_required."""
     actor, overall = helpers.actor_choice(actor, overall, "overall", validation.QA_OVERALL)
-    completed = validation.parse_date(completed_on, "completed_on")
+    completed = validation.require_not_future(
+        validation.parse_date(completed_on, "completed_on"), "completed_on"
+    )
     with store.write() as conn:
         helpers.fetch_status(conn, "qa_reviews", review_id, "scheduled|in_progress", "QA review")
         pending = conn.execute(

@@ -127,6 +127,7 @@ def loan_item(
     note: str = "",
 ) -> entries.Record:
     actor, day, note = helpers.actor_day_note(actor, loaned_on, "loaned_on", note)
+    validation.require_not_future(day, "loaned_on")
     with store.write() as conn:
         item = helpers.get_row(conn, "library_items", item_id)
         if item["status"] == "withdrawn":
@@ -162,6 +163,7 @@ def return_loan(
         actor, condition, CONDITIONS, returned_on, "condition/returned_on"
     )
     note = validation.optional_text(note, "note")
+    validation.require_not_future(day, "returned_on")
     with store.write() as conn:
         loan = helpers.get_row(conn, "library_loans", loan_id)
         if loan["status"] != "outstanding":
@@ -186,6 +188,7 @@ def mark_lost(
     """Mark an outstanding loan lost, shrinking total copies by one."""
     actor, note = helpers.actor_text(actor, note, "note", 500)
     day = validation.parse_date(lost_on, "lost_on") if lost_on is not None else date.today()
+    validation.require_not_future(day, "lost_on")
     with store.write() as conn:
         loan = helpers.get_row(conn, "library_loans", loan_id)
         if loan["status"] != "outstanding":

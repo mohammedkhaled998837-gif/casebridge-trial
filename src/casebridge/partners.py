@@ -183,6 +183,7 @@ def complete_followup(
 ) -> Record:
     """Complete a follow-up, optionally chaining the next one."""
     actor, completed = helpers.actor_date(actor, completed_on, "completed_on")
+    validation.require_not_future(completed, "completed_on")
     outcome = validation.require_text(outcome, "outcome", max_len=1000)
     next_due = (
         validation.parse_date(next_due_on, "next_due_on") if next_due_on is not None else None

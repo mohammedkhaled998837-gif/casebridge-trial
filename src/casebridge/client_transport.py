@@ -75,7 +75,9 @@ def add_batch(
     mode = validation.require_choice(mode, "mode", MODES)
     face_value_cents = validation.require_int(face_value_cents, "face_value_cents", 1, 10_000_000)
     quantity = validation.require_int(quantity, "quantity", minimum=1, maximum=100_000)
-    purchased = validation.as_of_day(purchased_on, "purchased_on")
+    purchased = validation.require_not_future(
+        validation.as_of_day(purchased_on, "purchased_on"), "purchased_on"
+    )
     expires = validation.parse_date(expires_on, "expires_on") if expires_on is not None else None
     if expires is not None and expires < purchased:
         raise ValidationError("expires_on cannot be before purchased_on")
@@ -106,6 +108,7 @@ def close_batch(
     store: Store, actor: str, batch_id: int, *, on: object = None, note: str = ""
 ) -> Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         batch = batch_detail(conn, batch_id, as_of=day)
@@ -156,6 +159,7 @@ def issue_voucher(
     note: str = "",
 ) -> Record:
     actor, issued = helpers.actor_day(actor, issued_on, "issued_on")
+    validation.require_not_future(issued, "issued_on")
     expires = validation.parse_date(expires_on, "expires_on") if expires_on is not None else None
     if expires is not None and expires < issued:
         raise ValidationError("expires_on cannot be before issued_on")
@@ -213,6 +217,7 @@ def resolve_voucher(
     actor, outcome, day, note = helpers.transition_inputs(
         actor, outcome, RESOLUTIONS, on, note, "outcome/on/note"
     )
+    validation.require_not_future(day, "on")
     if outcome in ("cancelled", "lost") and not note:
         raise ValidationError(f"recording a voucher {outcome} requires a note")
     with store.write() as conn:
@@ -246,6 +251,7 @@ def resolve_voucher(
 def expire_vouchers(store: Store, actor: str, *, as_of: object = None) -> Record:
     """Sweep issued vouchers past expiry to expired; returns the count."""
     actor, day = helpers.actor_day(actor, as_of, "as_of")
+    validation.require_not_future(day, "as_of")
     with store.write() as conn:
         expired = expire_sweep(
             conn,

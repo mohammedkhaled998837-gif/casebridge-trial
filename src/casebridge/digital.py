@@ -210,6 +210,7 @@ def record_attendance(
 
 def return_device(store: Store, actor: str, attendee_id: int, *, on: object = None) -> Record:
     actor, when = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(when, "on")
     with store.write() as conn:
         attendee = helpers.get_row(conn, "digital_attendees", attendee_id)
         if not attendee["device_id"]:

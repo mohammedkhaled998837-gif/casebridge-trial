@@ -84,9 +84,8 @@ def receive_payment(
         grant = helpers.get_row(conn, "grants", helpers.row_int(payment, "grant_id"))
         if grant["status"] not in ("awarded", "active", "closed"):
             raise StateError(f"grant is {grant['status']}; payments need an awarded grant")
-        from datetime import date as _date
 
-        if received > _date.today():
+        if received > validation.today():
             raise ValidationError(
                 "received_on is in the future; record receipt when the money arrives"
             )

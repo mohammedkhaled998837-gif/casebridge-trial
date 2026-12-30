@@ -25,20 +25,38 @@ PLEDGE_STATUSES = ("active", "paused", "completed", "cancelled")
 _FREQUENCY_DAYS = {"weekly": 7, "monthly": 30, "quarterly": 91, "annual": 365}
 
 
+def received_donations_as_of(
+    conn: entries.Conn, column: str, row_id: int, day: date
+) -> tuple[int, int]:
+    """Received total and count for one appeal or pledge as of a day.
+
+    A gift received after the day is not in that day's total, and a
+    gift refunded after the day still counted as received then; the
+    refund belongs to its own month. This is the same rule the
+    donations report totals already use, so an appeal or pledge line
+    can never disagree with the report it sits in.
+    """
+    if column not in ("appeal_id", "pledge_id"):
+        raise ValidationError(f"invalid donation column: {column!r}")
+    tail = (
+        f"donations WHERE {column} = ? AND received_on <= ?"
+        " AND (status = 'received'"
+        " OR (status = 'refunded' AND refunded_on IS NOT NULL AND refunded_on > ?))"
+    )
+    params = (row_id, day.isoformat(), day.isoformat())
+    return (
+        helpers.sum_rows(conn, "amount_cents", tail, params),
+        helpers.row_count(conn, tail, params),
+    )
+
+
 def appeal_detail(
     conn: entries.Conn, appeal_id: int, *, as_of: date | None = None
 ) -> entries.Record:
     appeal = helpers.fetch_dict(conn, "fundraising_appeals", appeal_id)
     day = as_of or date.today()
-    received = helpers.sum_rows(
-        conn, "amount_cents", "donations WHERE appeal_id = ? AND status = 'received'", (appeal_id,)
-    )
-    appeal.update(
-        received_cents=received,
-        donation_count=helpers.row_count(
-            conn, "donations WHERE appeal_id = ? AND status = 'received'", (appeal_id,)
-        ),
-    )
+    received, donation_count = received_donations_as_of(conn, "appeal_id", appeal_id, day)
+    appeal.update(received_cents=received, donation_count=donation_count)
     target = int(appeal["target_cents"])
     appeal.update(
         pct_of_target=round(100.0 * received / target, 1) if target else None,
@@ -336,11 +354,11 @@ def record_donation(
         restriction = validation.require_choice(restriction, "restriction", RESTRICTIONS)
         if appeal_restricted and restriction == "unrestricted":
             raise RuleError("donations to a restricted appeal cannot be unrestricted")
-        if (
-            reference
-            and conn.execute(
-                "SELECT id FROM donations WHERE reference = ?", (reference,)
-            ).fetchone()
+        if reference and any(
+            validation.identity_key(row["reference"]) == validation.identity_key(reference)
+            for row in conn.execute(
+                "SELECT reference FROM donations WHERE reference != ''"
+            ).fetchall()
         ):
             raise RuleError(f"donation reference {reference} already exists")
         donation_id = helpers.insert_fields(

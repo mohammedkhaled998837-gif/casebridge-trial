@@ -17,7 +17,12 @@ def _mean(values: list[int]) -> float | None:
 def _journey_report_body(store: Store, day: date) -> Record:
     conn = store.conn
     maps = list_maps(store)
-    touchpoints = helpers.select_rows(conn, "journey_touchpoints")
+    # A past-day report counts only what had happened by that day: a
+    # touchpoint, matter opening or matter closing dated after the
+    # report day belongs to its own month, not this one.
+    touchpoints = helpers.select_rows(
+        conn, "journey_touchpoints WHERE occurred_on <= ?", (day.isoformat(),)
+    )
     by_stage: dict[str, Record] = {}
     for touch in touchpoints:
         bucket = by_stage.setdefault(
@@ -47,7 +52,9 @@ def _journey_report_body(store: Store, day: date) -> Record:
     intake_to_matter: list[int] = []
     for row in helpers.query_dicts(
         conn,
-        "SELECT i.received_on, m.opened_on FROM matters m JOIN intakes i ON i.id = m.intake_id",
+        "SELECT i.received_on, m.opened_on FROM matters m JOIN intakes i ON i.id = m.intake_id"
+        " WHERE m.opened_on <= ?",
+        (day.isoformat(),),
     ):
         intake_to_matter.append(
             (
@@ -57,7 +64,9 @@ def _journey_report_body(store: Store, day: date) -> Record:
         )
     matter_durations: list[int] = []
     for row in helpers.query_dicts(
-        conn, "SELECT opened_on, closed_on FROM matters WHERE closed_on IS NOT NULL"
+        conn,
+        "SELECT opened_on, closed_on FROM matters WHERE closed_on IS NOT NULL AND closed_on <= ?",
+        (day.isoformat(),),
     ):
         matter_durations.append(
             (

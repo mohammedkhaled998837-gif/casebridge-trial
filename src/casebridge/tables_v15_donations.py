@@ -46,13 +46,14 @@ time_entries
 matter_disbursements private=description,payee,decision_note,note
   matter_id>@matters category=other description! payee= amount_cents# incurred_on!
     requested_by_staff_id>@staff status=requested approved_by_staff_id>@staff? decided_on
-    decision_note= paid_on payment_reversed_on recovered_cents#0 recovery_due_on note=
+    decision_note= paid_on payment_reversed_on decision_reversed_on reversed_decision
+    recovered_cents#0 recovery_due_on note=
   index idx_disbursements(status, incurred_on)
   index idx_disbursements_matter(matter_id, status)
 client_expense_claims private=description,receipt_ref,decision_note,note
   person_id>@persons matter_id>@matters? category=travel description! amount_cents# expense_on!
     receipt_ref= status=submitted decided_by_staff_id>@staff? decided_on decision_note= paid_on
-    payment_reversed_on note=
+    payment_reversed_on decision_reversed_on reversed_decision note=
   index idx_expense_claims(status, expense_on)
 it_systems private=name_key,note
   name! name_key!u vendor= category=other owner_staff_id>@staff? criticality=standard

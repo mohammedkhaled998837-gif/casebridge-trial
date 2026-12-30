@@ -125,6 +125,7 @@ def deliver_job(
     note: str = "",
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     if actual_cost_cents is not None:
         actual_cost_cents = validation.require_int(
             actual_cost_cents, "actual_cost_cents", 0, 100_000_000
@@ -160,6 +161,7 @@ def check_job(
 ) -> entries.Record:
     """A second staff member confirms the returned document is complete."""
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     note = validation.optional_text(note, "note")
     with store.write() as conn:
         job = helpers.get_row(conn, "translation_jobs", job_id)
@@ -186,6 +188,7 @@ def cancel_job(
 ) -> entries.Record:
     actor, reason = helpers.actor_text(actor, reason, "reason", 500)
     day = validation.optional_date(on, "on") or date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         job = helpers.get_row(conn, "translation_jobs", job_id)
         if job["status"] not in OPEN_STATUSES:

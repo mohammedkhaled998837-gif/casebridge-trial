@@ -75,7 +75,9 @@ def add_box(
     contents_class, file_count = helpers.choice_int(
         contents_class, "contents_class", CONTENTS_CLASSES, file_count, "file_count", 0, 100_000
     )
-    sealed = validation.parse_date(sealed_on, "sealed_on")
+    sealed = validation.require_not_future(
+        validation.parse_date(sealed_on, "sealed_on"), "sealed_on"
+    )
     review = validation.parse_date(retention_review_on, "retention_review_on")
     if review <= sealed:
         raise ValidationError("retention_review_on must be after sealed_on")
@@ -137,6 +139,7 @@ def destroy_box(
 ) -> entries.Record:
     actor, destruction_ref = helpers.actor_text(actor, destruction_ref, "destruction_ref", 120)
     day, note = helpers.day_note(on, "on", note)
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         box = box_detail(conn, box_id, as_of=day)
         if box["status"] == "destroyed":
@@ -188,8 +191,9 @@ def request_retrieval(
     note: str = "",
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
-    requested = (
-        validation.parse_date(requested_on, "requested_on") if requested_on else date.today()
+    requested = validation.require_not_future(
+        validation.parse_date(requested_on, "requested_on") if requested_on else date.today(),
+        "requested_on",
     )
     due_back = validation.parse_date(due_back_on, "due_back_on")
     if due_back < requested:
@@ -223,6 +227,7 @@ def record_retrieval(
     actor, outcome, day, note = helpers.transition_inputs(
         actor, outcome, ("received", "returned", "cancelled"), on, note, "outcome/on/note"
     )
+    validation.require_not_future(day, "on")
     if outcome == "cancelled" and not note:
         raise ValidationError("cancelling a retrieval requires a note")
     with store.write() as conn:

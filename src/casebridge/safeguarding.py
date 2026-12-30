@@ -198,13 +198,19 @@ def transition_incident(
             raise RuleError("an authorised assigned_to owner is required before triage")
         if assigned_to is not None:
             _require_authorised(conn, assigned_to)
+        reported_on = str(incident["reported_on"])
         referral_on = incident["external_referral_on"]
         referral = incident["external_referral"]
         if external_referral_on is not None:
-            referral_on = validation.require_not_future(
+            referral_day = validation.require_not_future(
                 validation.parse_date(external_referral_on, "external_referral_on"),
                 "external_referral_on",
-            ).isoformat()
+            )
+            if referral_day.isoformat() < reported_on:
+                raise ValidationError(
+                    f"external_referral_on {referral_day} is before reported_on {reported_on}"
+                )
+            referral_on = referral_day.isoformat()
             referral = 1
         closed = incident["closed_on"]
         outcome_value = incident["outcome"]
@@ -219,6 +225,12 @@ def transition_incident(
                 if closed_on is not None
                 else date.today().isoformat()
             )
+            if closed < reported_on:
+                raise ValidationError(f"closed_on {closed} is before reported_on {reported_on}")
+            if referral_on is not None and closed < str(referral_on):
+                raise ValidationError(
+                    f"closed_on {closed} is before external_referral_on {referral_on}"
+                )
             if outcome_value == "referred_external" and not referral:
                 raise RuleError("outcome referred_external requires an external referral date")
         helpers.update_fields(

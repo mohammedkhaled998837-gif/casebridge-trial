@@ -116,11 +116,16 @@ def add_template_item(
     actor, name = helpers.actor_text(actor, name, "name")
     with store.write() as conn:
         _require_active_template(conn, template_id)
-        existing = conn.execute(
-            "SELECT id FROM checklist_template_items WHERE template_id = ?"
-            " AND lower(name) = lower(?)",
-            (template_id, name),
-        ).fetchone()
+        # Folded in Python, as create_template folds: SQLite lower()
+        # folds ASCII only, so "Évidence" and "évidence" would both
+        # land on one template and duplicate on every matter.
+        folded = validation.normalize_name(name)
+        existing = any(
+            validation.normalize_name(row["name"]) == folded
+            for row in conn.execute(
+                "SELECT name FROM checklist_template_items WHERE template_id = ?", (template_id,)
+            )
+        )
         if existing:
             raise RuleError(f"item '{name}' is already on template {template_id}")
         if sort_order is None:
@@ -220,6 +225,9 @@ def apply_template(store: Store, actor: str, template_id: int, *, matter_id: int
                 (matter_id, item["name"], item["required"], item["id"], helpers.now_iso()),
             )
             added.append(helpers.row_dict(helpers.get_row(conn, "documents", helpers.last_id(cur))))
+            # A legacy template may already hold a folded duplicate;
+            # it must not create a second document on this matter.
+            existing.add(validation.normalize_name(item["name"]))
         helpers.audit(
             conn,
             actor,

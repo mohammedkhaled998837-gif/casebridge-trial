@@ -31,17 +31,24 @@ def requirement_detail(conn: Conn, requirement_id: int, *, as_of: date | None = 
     ).fetchall()
     progress: list[Record] = []
     for staff in staff_rows:
+        # As of a day, an activity counts only once it had happened,
+        # and as verified only once its decision day had arrived; a
+        # decision dated later leaves it pending on the earlier day,
+        # so April verification never rewrites March progress.
         verified = helpers.sum_rows(
             conn,
             "minutes",
-            "cpd_activities WHERE requirement_id = ? AND staff_id = ? AND status = 'verified'",
-            (requirement_id, int(staff["id"])),
+            "cpd_activities WHERE requirement_id = ? AND staff_id = ?"
+            " AND status = 'verified' AND occurred_on <= ?"
+            " AND (decided_on IS NULL OR decided_on <= ?)",
+            (requirement_id, int(staff["id"]), day.isoformat(), day.isoformat()),
         )
         pending = helpers.sum_rows(
             conn,
             "minutes",
-            "cpd_activities WHERE requirement_id = ? AND staff_id = ? AND status = 'logged'",
-            (requirement_id, int(staff["id"])),
+            "cpd_activities WHERE requirement_id = ? AND staff_id = ?"
+            " AND occurred_on <= ? AND (status = 'logged' OR decided_on > ?)",
+            (requirement_id, int(staff["id"]), day.isoformat(), day.isoformat()),
         )
         required = int(req["required_minutes"])
         progress.append(
@@ -152,7 +159,9 @@ def log_activity(
     requirement_id: int | None = None,
 ) -> Record:
     actor, title = helpers.actor_text(actor, title, "title")
-    occurred = validation.parse_date(occurred_on, "occurred_on")
+    occurred = validation.require_not_future(
+        validation.parse_date(occurred_on, "occurred_on"), "occurred_on"
+    )
     minutes = validation.require_int(minutes, "minutes", minimum=1, maximum=1440)
     category, provider = helpers.choice_note(
         category, "category", CPD_CATEGORIES, provider, note_field="provider", note_max_len=200
@@ -209,6 +218,7 @@ def decide_activity(
     actor, decision, day, note = helpers.transition_inputs(
         actor, decision, ("verified", "rejected"), on, note, "decision/on/note"
     )
+    validation.require_not_future(day, "on")
     if decision == "rejected" and not note:
         raise ValidationError("rejecting a CPD activity needs a note")
     with store.write() as conn:
@@ -249,6 +259,10 @@ list_activities = listing.row_lister(
 def goal_detail(conn: Conn, goal_id: int, *, as_of: date | None = None) -> Record:
     goal = helpers.fetch_dict(conn, "cpd_goals", goal_id)
     day = as_of or date.today()
+    if goal["resolved_on"] and str(goal["resolved_on"]) > day.isoformat():
+        # Resolved after the as-of day: on that day it was still open.
+        goal["status"] = "open"
+        goal["resolved_on"] = None
     goal["overdue"] = goal["status"] == "open" and date.fromisoformat(str(goal["due_on"])) < day
     return goal
 
@@ -297,6 +311,7 @@ def resolve_goal(
     if status in ("achieved", "dropped") and not evidence:
         raise ValidationError(f"marking a goal {status} needs evidence or a reason")
     day = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         helpers.fetch_status(conn, "cpd_goals", goal_id, "open", "CPD goal")
         helpers.update_audited(
@@ -335,13 +350,27 @@ def _cpd_report_body(store: Store, day: date) -> Record:
                         **progress,
                     }
                 )
-    pending = list_activities(store, status="logged")
+    # Pending and verified as they stood on the report day, matching
+    # requirement progress: a later decision does not move either.
+    pending = helpers.rows_dict(
+        store.conn.execute(
+            "SELECT * FROM cpd_activities WHERE occurred_on <= ?"
+            " AND (status = 'logged' OR decided_on > ?)"
+            " ORDER BY occurred_on DESC, id DESC",
+            (day.isoformat(), day.isoformat()),
+        ).fetchall()
+    )
+    for activity in pending:
+        activity["status"] = "logged"
     goals = list_goals(store, as_of=day)
     overdue_goals = [g for g in goals if g["overdue"]]
     by_category = helpers.rows_dict(
         store.conn.execute(
             "SELECT category, COUNT(*) AS activities, COALESCE(SUM(minutes), 0) AS minutes"
-            " FROM cpd_activities WHERE status = 'verified' GROUP BY category ORDER BY category"
+            " FROM cpd_activities WHERE status = 'verified' AND occurred_on <= ?"
+            " AND (decided_on IS NULL OR decided_on <= ?)"
+            " GROUP BY category ORDER BY category",
+            (day.isoformat(), day.isoformat()),
         ).fetchall()
     )
     ending_soon = [

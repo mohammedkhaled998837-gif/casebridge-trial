@@ -107,7 +107,7 @@ def reassess_risk(
 
 def close_risk(store: Store, actor: str, risk_id: int, *, note: str, on: object = None) -> Record:
     actor, note = helpers.actor_text(actor, note, "note", 1000)
-    when = validation.as_of_day(on, "on")
+    when = validation.require_not_future(validation.as_of_day(on, "on"), "on")
     with store.write() as conn:
         risk = helpers.get_row(conn, "risks", risk_id)
         if risk["status"] == "closed":
@@ -169,7 +169,7 @@ def complete_action(
 ) -> Record:
     actor = helpers.require_actor(actor)
     validation.require_choice(status, "status", ("done", "dropped"))
-    when = validation.as_of_day(on, "on")
+    when = validation.require_not_future(validation.as_of_day(on, "on"), "on")
     with store.write() as conn:
         action = helpers.get_row(conn, "risk_actions", action_id)
         if action["status"] != "open":
@@ -201,13 +201,29 @@ list_risks = listing.row_lister(
 )
 
 
+def _present_risk_as_of(row: Record, when: date) -> Record | None:
+    """The risk as it stood on ``when``; None once it had closed by then.
+
+    A closure recorded after the report day had not happened yet on
+    that day, so the risk still stands open in that day's report. A
+    closure with no recorded day stays closed: its day is not invented.
+    """
+    closed_on = row["closed_on"]
+    if row["status"] == "closed":
+        if not closed_on or str(closed_on) <= when.isoformat():
+            return None
+        row = dict(row, status="open", closed_on=None, closure_note="")
+    return _view(row)
+
+
 def _risk_report_body(store: Store, when: date) -> Record:
     risks = [
-        _view(helpers.row_dict(r))
+        presented
         for r in store.conn.execute(
-            "SELECT * FROM risks WHERE status != 'closed'"
+            "SELECT * FROM risks"
             " ORDER BY COALESCE(residual_likelihood * residual_impact, likelihood * impact) DESC"
         ).fetchall()
+        if (presented := _present_risk_as_of(helpers.row_dict(r), when)) is not None
     ]
     bands: Counts = {}
     for risk in risks:
@@ -216,14 +232,22 @@ def _risk_report_body(store: Store, when: date) -> Record:
     overdue_reviews = [
         r for r in risks if r["review_on"] and str(r["review_on"]) < when.isoformat()
     ]
-    overdue_actions = helpers.rows_dict(
+    overdue_actions = []
+    for action in helpers.rows_dict(
         store.conn.execute(
             "SELECT a.* FROM risk_actions a JOIN risks r ON r.id = a.risk_id"
-            " WHERE a.status = 'open' AND a.due_on IS NOT NULL AND a.due_on < ?"
-            " AND r.status != 'closed' ORDER BY a.due_on",
-            (when.isoformat(),),
+            " WHERE a.due_on IS NOT NULL AND a.due_on < ?"
+            " AND (r.status != 'closed' OR r.closed_on > ?)"
+            " ORDER BY a.due_on",
+            (when.isoformat(), when.isoformat()),
         ).fetchall()
-    )
+    ):
+        completed_on = action["completed_on"]
+        if action["status"] == "open":
+            overdue_actions.append(action)
+        elif completed_on and str(completed_on) > when.isoformat():
+            # Completed after the report day: still open and overdue then.
+            overdue_actions.append(dict(action, status="open", completed_on=None))
     if not isinstance(when, date):  # pragma: no cover - parse_date guarantees
         raise ValidationError("as_of must be a date")
     return {

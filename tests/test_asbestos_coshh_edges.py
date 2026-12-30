@@ -68,7 +68,7 @@ def test_attention_surfaces_asbestos_coshh(clinic):
 def test_health_and_metrics_counts(clinic):
     store = _seed(clinic)
     health = observability.health(store)
-    assert health["schema_version"] == 46
+    assert health["schema_version"] == 50
     assert health["asbestos_action_required"] == 1
     assert health["asbestos_damaged"] == 1
     assert health["chemicals_quarantined"] == 1

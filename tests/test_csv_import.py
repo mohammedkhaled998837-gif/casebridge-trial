@@ -1,11 +1,9 @@
 """CSV import: per-row savepoints, header validation, partial results."""
 
 import json
-import os
-import stat
 
 import pytest
-from conftest import ACTOR
+from conftest import ACTOR, assert_private_file_mode
 
 from casebridge import csv_import, intakes
 from casebridge.cli import main
@@ -125,7 +123,7 @@ def test_csv_export_round_trip_and_permissions(clinic, tmp_path):
     target = tmp_path / "persons.csv"
     result = csv_import.write_csv_export(store, "persons", target)
     assert result["rows"] == 3
-    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+    assert_private_file_mode(target)
     with pytest.raises(ValidationError, match="csv entity"):
         csv_import.export_csv_text(store, "audit_log")
 

@@ -108,7 +108,11 @@ def record_run(
     gritting_threshold_c_x10 = validation.require_int(
         gritting_threshold_c_x10, "gritting_threshold_c_x10", -300, 300
     )
-    day = validation.parse_date(run_on, "run_on") if run_on is not None else date.today()
+    day = (
+        validation.require_not_future(validation.parse_date(run_on, "run_on"), "run_on")
+        if run_on is not None
+        else date.today()
+    )
     areas_detail = validation.optional_text(areas_detail, "areas_detail", max_len=500)
     note = validation.optional_text(note, "note")
     with store.write() as conn:

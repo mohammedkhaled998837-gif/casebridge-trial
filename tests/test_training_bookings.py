@@ -7,15 +7,15 @@ from casebridge.errors import RuleError, StateError
 from tests.conftest import ACTOR
 
 
-def _course(clinic, capacity=1):
+def _course(clinic, capacity=1, starts_on="2027-01-10", ends_on="2027-01-11"):
     course = training_bookings.add_course(
         clinic["store"],
         ACTOR,
         code="ADV-1",
         title="Advocacy skills",
         provider="Training Co",
-        starts_on="2027-01-10",
-        ends_on="2027-01-11",
+        starts_on=starts_on,
+        ends_on=ends_on,
         capacity=capacity,
         cost_cents=15_000,
         cpd_minutes=600,
@@ -57,23 +57,25 @@ def test_waitlist_promotion_on_cancel(clinic):
 
 
 def test_attendance_and_completion_gates(clinic):
-    course = _course(clinic, capacity=2)
+    # Attendance is a happened step, so this scenario runs on past
+    # dates; the assertions are unchanged.
+    course = _course(clinic, capacity=2, starts_on="2026-12-10", ends_on="2026-12-11")
     store = clinic["store"]
     booking = training_bookings.book_course(
         store,
         ACTOR,
         course_id=course["id"],
         staff_id=clinic["attorney"]["id"],
-        booked_on="2026-12-20",
+        booked_on="2026-12-01",
     )
     with pytest.raises(RuleError):
         training_bookings.mark_attendance(
-            store, ACTOR, booking["booking_id"], outcome="attended", on="2027-01-09"
+            store, ACTOR, booking["booking_id"], outcome="attended", on="2026-12-09"
         )
     with pytest.raises(RuleError):
         training_bookings.transition_course(store, ACTOR, course["id"], to_status="completed")
     training_bookings.mark_attendance(
-        store, ACTOR, booking["booking_id"], outcome="attended", on="2027-01-11"
+        store, ACTOR, booking["booking_id"], outcome="attended", on="2026-12-11"
     )
     detail = training_bookings.transition_course(store, ACTOR, course["id"], to_status="completed")
     assert detail["attended_count"] == 1
@@ -82,7 +84,7 @@ def test_attendance_and_completion_gates(clinic):
         training_bookings.transition_course(
             store, ACTOR, course["id"], to_status="cancelled", note="Too late"
         )
-    report = training_bookings.training_report(store, as_of="2027-01-12")
+    report = training_bookings.training_report(store, as_of="2026-12-12")
     assert report["totals"]["attended"] == 1
     assert report["totals"]["no_show_rate"] == 0.0
 

@@ -307,7 +307,7 @@ def hold_appraisal(
     actor, rating, day = helpers.choice_day_inputs(
         actor, rating, RATINGS, held_on, "rating/held_on"
     )
-    if day > date.today():
+    if day > validation.today():
         raise ValidationError("held_on must not be in the future")
     summary = validation.optional_text(summary, "summary")
     with store.write() as conn:

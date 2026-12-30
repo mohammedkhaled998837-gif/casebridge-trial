@@ -88,7 +88,7 @@ def transition_arrangement(
     store: Store, actor: str, arrangement_id: object, *, to_status: object, on: object = None
 ) -> Record:
     actor, status = helpers.actor_choice(actor, to_status, "status", ARRANGEMENT_STATUSES)
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         row = helpers.get_row(conn, "supervision_arrangements", arrangement_id)
         current = str(row["status"])
@@ -209,8 +209,14 @@ def transition_session(
             raise StateError("supervision session is already scheduled")
         if status == "held":
             effective_held = held or date.fromisoformat(str(row["scheduled_on"]))
+            validation.require_not_future(effective_held, "held_on" if held else "scheduled_on")
             if duration is None:
                 raise RuleError("a held supervision session requires duration_minutes")
+        elif status == "no_show":
+            validation.require_not_future(
+                date.fromisoformat(str(row["scheduled_on"])), "scheduled_on"
+            )
+            effective_held = None
         else:
             effective_held = None
             if status == "cancelled" and not reason:
@@ -290,7 +296,7 @@ def transition_action(
 ) -> Record:
     actor, status = helpers.actor_choice(actor, to_status, "status", ACTION_STATUSES)
     ev = validation.optional_text(evidence, "evidence")
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     new_due = validation.optional_date(due_on, "due_on")
     with store.write() as conn:
         row = helpers.get_row(conn, "supervision_actions", action_id)

@@ -65,6 +65,7 @@ def transition_mou(
     store: Store, actor: str, mou_id: int, status: str, *, on: object = None
 ) -> entries.Record:
     actor, status, when = helpers.choice_day_inputs(actor, status, MOU_STATUSES, on, "status/on")
+    validation.require_not_future(when, "on")
     with store.write() as conn:
         mou = helpers.get_row(conn, "partnership_mous", mou_id)
         if status not in TRANSITIONS[str(mou["status"])]:
@@ -148,6 +149,7 @@ def complete_commitment(
     if status == "done" and not evidence_note.strip():
         raise RuleError("completing a commitment needs an evidence note")
     when = validation.parse_date(on, "on") if on is not None else date.today()
+    validation.require_not_future(when, "on")
     with store.write() as conn:
         commitment = helpers.get_row(conn, "mou_commitments", commitment_id)
         if commitment["status"] != "open":

@@ -49,12 +49,84 @@ def _check_approver(
         )
 
 
+def _present_movements_as_of(conn: entries.Conn, item: entries.Record, day: date) -> None:
+    """Present recovery / write-off as they stood on ``day``.
+
+    Each recovery and the write-off is a dated movement row, so
+    money recovered or written off after ``day`` does not rewrite
+    that day: the recovered total drops the recoveries dated
+    after ``day`` (several partial recoveries each count from
+    their own day), and a write-off dated after ``day`` reads as
+    the paid or approved item it still was then. Recoveries and
+    write-offs recorded before movements existed have no row;
+    their day was never recorded, so their stored total stays as
+    the undated part instead of an invented date moving it.
+    """
+    rows = conn.execute(
+        "SELECT kind, amount_cents, moved_on FROM disbursement_movements"
+        " WHERE disbursement_id = ? ORDER BY moved_on, id",
+        (item["id"],),
+    ).fetchall()
+    recovered_after = sum(
+        int(row["amount_cents"])
+        for row in rows
+        if row["kind"] == "recovery" and str(row["moved_on"]) > day.isoformat()
+    )
+    item["recovered_cents"] = max(0, helpers.row_int(item, "recovered_cents") - recovered_after)
+    written_off_after = any(
+        row["kind"] == "written_off" and str(row["moved_on"]) > day.isoformat() for row in rows
+    )
+    if item["status"] == "written_off" and written_off_after:
+        paid_on = item.get("paid_on")
+        reversed_on = item.get("payment_reversed_on")
+        item["status"] = (
+            "paid"
+            if paid_on
+            and str(paid_on) <= day.isoformat()
+            and not (reversed_on and str(reversed_on) <= day.isoformat())
+            else "approved"
+        )
+    elif item["status"] == "recovered" and helpers.row_int(
+        item, "recovered_cents"
+    ) < helpers.row_int(item, "amount_cents"):
+        item["status"] = "paid"
+    written_off_rows = [row for row in rows if row["kind"] == "written_off"]
+    if item["status"] != "written_off":
+        item["written_off_cents"] = 0
+    elif written_off_rows:
+        item["written_off_cents"] = sum(
+            int(row["amount_cents"])
+            for row in written_off_rows
+            if str(row["moved_on"]) <= day.isoformat()
+        )
+    else:
+        # Undated legacy write-off: the unrecovered remainder.
+        item["written_off_cents"] = helpers.row_int(item, "amount_cents") - helpers.row_int(
+            item, "recovered_cents"
+        )
+
+
+def _record_movement(
+    conn: entries.Conn, disbursement_id: int, kind: str, amount_cents: int, day: date
+) -> None:
+    """Store one dated recovery / write-off movement row."""
+    helpers.insert_fields(
+        conn,
+        "disbursement_movements",
+        disbursement_id=disbursement_id,
+        kind=kind,
+        amount_cents=amount_cents,
+        moved_on=day,
+    )
+
+
 def disbursement_detail(
     conn: entries.Conn, disbursement_id: int, *, as_of: date | None = None
 ) -> entries.Record:
     item = helpers.row_dict(helpers.get_row(conn, "matter_disbursements", disbursement_id))
     day = as_of or date.today()
-    helpers.present_payment_as_of(item, day)
+    _present_movements_as_of(conn, item, day)
+    helpers.present_payment_as_of(item, day, undecided_status="requested")
     item["outstanding_cents"] = (
         helpers.row_int(item, "amount_cents") - helpers.row_int(item, "recovered_cents")
         if item["status"] in ("paid", "recovered")
@@ -96,7 +168,9 @@ def request_disbursement(
     category, payee = helpers.choice_note(
         category, "category", DISBURSEMENT_CATEGORIES, payee, note_field="payee", note_max_len=200
     )
-    incurred = validation.optional_date(incurred_on, "incurred_on") or date.today()
+    incurred = validation.require_not_future(
+        validation.optional_date(incurred_on, "incurred_on") or date.today(), "incurred_on"
+    )
     recovery_due = validation.optional_date(recovery_due_on, "recovery_due_on")
     if recovery_due is not None and recovery_due < incurred:
         raise ValidationError("recovery_due_on cannot precede incurred_on")
@@ -139,6 +213,7 @@ def decide_disbursement(
     actor, decision, day, note = helpers.transition_inputs(
         actor, decision, ("approved", "rejected"), on, note, "decision/on/note"
     )
+    validation.require_not_future(day, "on")
     if decision == "rejected" and not note:
         raise ValidationError("rejecting a disbursement needs a note")
     with store.write() as conn:
@@ -213,6 +288,8 @@ def record_recovery(
             raise StateError(
                 f"disbursement {disbursement_id} is {item['status']}; recovery needs a paid item"
             )
+        if item["paid_on"] and day < helpers.row_date(item, "paid_on"):
+            raise ValidationError("recovery date cannot precede the payment date")
         recovered = helpers.row_int(item, "recovered_cents") + amount_cents
         if recovered > helpers.row_int(item, "amount_cents"):
             raise RuleError("recovery cannot exceed the disbursement amount")
@@ -222,6 +299,7 @@ def record_recovery(
             " note = CASE WHEN ? != '' THEN ? ELSE note END, updated_at = ? WHERE id = ?",
             (status, recovered, note, note, helpers.now_iso(), disbursement_id),
         )
+        _record_movement(conn, disbursement_id, "recovery", amount_cents, day)
         helpers.audit(
             conn, actor, "disbursements.recovery", "matter_disbursements", disbursement_id, ""
         )
@@ -238,7 +316,7 @@ def write_off_disbursement(
     on: object = None,
 ) -> entries.Record:
     actor, reason = helpers.actor_text(actor, reason, "reason")
-    day = validation.optional_date(on, "on") or date.today()
+    day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         item = helpers.get_row(conn, "matter_disbursements", disbursement_id)
         if item["status"] not in ("approved", "paid"):
@@ -250,12 +328,32 @@ def write_off_disbursement(
             raise RuleError("only a supervisor or coordinator can write off a disbursement")
         if approved_by_staff_id == helpers.row_int(item, "requested_by_staff_id"):
             raise RuleError("the requester cannot write off their own disbursement")
+        if item["paid_on"] and day < helpers.row_date(item, "paid_on"):
+            raise ValidationError("write-off date cannot precede the payment date")
+        if item["decided_on"] and day < helpers.row_date(item, "decided_on"):
+            raise ValidationError("write-off date cannot precede the approval date")
+        if item["payment_reversed_on"] and day < helpers.row_date(item, "payment_reversed_on"):
+            raise ValidationError("write-off date cannot precede the payment reversal date")
+        latest_recovery = conn.execute(
+            "SELECT MAX(moved_on) FROM disbursement_movements"
+            " WHERE disbursement_id = ? AND kind = 'recovery'",
+            (disbursement_id,),
+        ).fetchone()[0]
+        if latest_recovery and day.isoformat() < str(latest_recovery):
+            raise ValidationError("write-off date cannot precede the latest recovery date")
         helpers.update_fields(
             conn,
             "matter_disbursements",
             disbursement_id,
             status="written_off",
             decision_note=reason,
+        )
+        _record_movement(
+            conn,
+            disbursement_id,
+            "written_off",
+            helpers.row_int(item, "amount_cents") - helpers.row_int(item, "recovered_cents"),
+            day,
         )
         helpers.audit(
             conn, actor, "disbursements.written_off", "matter_disbursements", disbursement_id, ""
@@ -287,22 +385,28 @@ from .expense_claims import (  # noqa: E402
 
 
 def reverse_disbursement_decision(
-    store: Store, actor: str, disbursement_id: int, *, reason: str
+    store: Store, actor: str, disbursement_id: int, *, reason: str, on: object = None
 ) -> entries.Record:
     actor, reason = helpers.actor_text(actor, reason, "reason", 1000)
+    day = validation.require_not_future(validation.as_of_day(on, "on"), "on")
     with store.write() as conn:
         item = helpers.get_row(conn, "matter_disbursements", disbursement_id)
         if item["status"] not in ("approved", "rejected"):
             raise StateError(
                 f"disbursement {disbursement_id} is {item['status']}; no decision to reverse"
             )
+        if item["decided_on"] and day < helpers.row_date(item, "decided_on"):
+            raise ValidationError("decision reversal date cannot precede the decision date")
+        # decided_on and the approver stay: the reversal is its own
+        # dated movement, so a report for the decision month still
+        # shows the decision that stood then.
         helpers.update_fields(
             conn,
             "matter_disbursements",
             disbursement_id,
             status="requested",
-            approved_by_staff_id=None,
-            decided_on=None,
+            decision_reversed_on=day,
+            reversed_decision=item["status"],
             decision_note=reason,
         )
         helpers.audit(

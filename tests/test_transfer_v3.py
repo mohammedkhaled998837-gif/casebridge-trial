@@ -44,7 +44,7 @@ def test_export_import_round_trip_includes_v3(clinic, tmp_path):
         store, ACTOR, session["id"], person_id=guest["id"], booked_on="2026-01-20"
     )
     bundle = transfer.export_bundle(store)
-    assert bundle["schema_version"] == 46
+    assert bundle["schema_version"] == 50
     restored = Store(tmp_path / "restored.db")
     try:
         result = transfer.import_bundle(restored, ACTOR, bundle)

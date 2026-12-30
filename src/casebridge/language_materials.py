@@ -17,6 +17,8 @@ REQUEST_STATUSES = ("open", "fulfilled", "unmet", "cancelled")
 def _review_dates(reviewed_on: object, review_due_on: object) -> tuple[date | None, date | None]:
     """The material review date pair, parsed in field order."""
     reviewed = validation.optional_date(reviewed_on, "reviewed_on")
+    if reviewed is not None:
+        validation.require_not_future(reviewed, "reviewed_on")
     due = validation.optional_date(review_due_on, "review_due_on")
     return reviewed, due
 
@@ -138,6 +140,7 @@ def log_request(
         if requested_on is not None
         else date.today()
     )
+    validation.require_not_future(requested, "requested_on")
     text = validation.optional_text(note, "note")
     with store.write() as conn:
         helpers.check_ref(conn, "intakes", intake_id)
@@ -160,6 +163,7 @@ def transition_request(
     actor, status, day = helpers.choice_day_inputs(
         actor, to_status, REQUEST_STATUSES, on, "status/on"
     )
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         row = helpers.get_row(conn, "language_requests", request_id)
         if row["status"] != "open":

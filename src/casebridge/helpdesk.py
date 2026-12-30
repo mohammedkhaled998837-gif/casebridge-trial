@@ -59,7 +59,9 @@ def add_ticket(
     category = validation.require_choice(category, "category", CATEGORIES)
     priority = validation.require_choice(priority, "priority", PRIORITIES)
     detail = validation.optional_text(detail, "detail")
-    opened = validation.parse_date(opened_on, "opened_on")
+    opened = validation.require_not_future(
+        validation.parse_date(opened_on, "opened_on"), "opened_on"
+    )
     due = validation.parse_date(due_on, "due_on")
     helpers.require_order(due, opened, "due_on cannot be before opened_on")
     with store.write() as conn:
@@ -122,7 +124,11 @@ def set_ticket_status(
     """Move a ticket; resolve/cancel need a resolution, reopen clears it."""
     actor, status = helpers.actor_choice(actor, status, "status", STATUSES)
     resolution = validation.optional_text(resolution, "resolution")
-    day = validation.parse_date(on, "on") if on is not None else date.today()
+    day = (
+        validation.require_not_future(validation.parse_date(on, "on"), "on")
+        if on is not None
+        else date.today()
+    )
     allowed: dict[str, tuple[str, ...]] = {
         "open": ("in_progress", "waiting", "resolved", "cancelled"),
         "in_progress": ("waiting", "open", "resolved", "cancelled"),
@@ -171,6 +177,7 @@ def escalate_ticket(
 ) -> Record:
     """Raise priority to the clinic's new due date; it only ever tightens."""
     actor, priority, day = helpers.choice_day_inputs(actor, priority, PRIORITIES, on, "priority/on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         ticket = helpers.get_row(conn, "helpdesk_tickets", ticket_id)
         if ticket["status"] not in OPEN_STATUSES:
@@ -211,7 +218,9 @@ def add_update(
     actor, kind = helpers.actor_choice(actor, kind, "kind", UPDATE_KINDS)
     body = validation.require_text(body, "body", max_len=2000)
     day = (
-        validation.parse_date(created_on, "created_on") if created_on is not None else date.today()
+        validation.require_not_future(validation.parse_date(created_on, "created_on"), "created_on")
+        if created_on is not None
+        else date.today()
     )
     with store.write() as conn:
         ticket = helpers.get_row(conn, "helpdesk_tickets", ticket_id)

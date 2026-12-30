@@ -8,7 +8,7 @@ and a caution reading is reported without isolating. Location and
 action detail never appear in reports.
 """
 
-from . import helpers
+from . import helpers, validation
 from .entries import Counts, OptRecord, Record, Row
 from .equipment_engine import LifecycleHooks, bind
 from .equipment_specs_lifts_boilers import SPECS
@@ -99,6 +99,7 @@ def record_service(
     store: Store, actor: str, boiler_id: int, *, serviced_on: object = None, note: str = ""
 ) -> Record:
     actor, day, note = helpers.actor_day_note(actor, serviced_on, "serviced_on", note)
+    validation.require_not_future(day, "serviced_on")
     with store.write() as conn:
         boiler = helpers.get_row(conn, "boilers", boiler_id)
         if boiler["status"] == "decommissioned":

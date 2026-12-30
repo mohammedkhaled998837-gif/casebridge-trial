@@ -175,6 +175,8 @@ def transition_report(
     actor, to_status, day = helpers.choice_day_inputs(
         actor, to_status, tuple(REPORT_TRANSITIONS), on, "to_status/on"
     )
+    if to_status in ("approved", "published"):
+        validation.require_not_future(day, "on")
     with store.write() as conn:
         report = helpers.get_row(conn, "annual_reports", report_id)
         helpers.check_transition(
@@ -405,6 +407,7 @@ def verify_figure(
     store: Store, actor: str, figure_id: int, *, verified_by_staff_id: int, on: object = None
 ) -> entries.Record:
     actor, day = helpers.actor_day(actor, on, "on")
+    validation.require_not_future(day, "on")
     with store.write() as conn:
         figure = helpers.get_row(conn, "annual_report_figures", figure_id)
         report = _require_editable(conn, int(figure["report_id"]))

@@ -11,7 +11,7 @@ def test_v42_bundle_rows_keep_historical_choices(clinic, tmp_path):
     automatic_doors.add_door(store, ACTOR, code="DO-1", closing_force_ceiling_n=100)
     defibrillators.add_defibrillator(store, ACTOR, code="AED-1", check_interval_days=10)
     bundle = transfer.export_bundle(store)
-    assert bundle["schema_version"] == 46
+    assert bundle["schema_version"] == 50
     # Simulate a bundle written before the choices existed.
     bundle["schema_version"] = 42
     for table, column in (
@@ -47,7 +47,7 @@ def test_v42_database_upgrades_with_historical_choices(tmp_path):
     store.close()
     upgraded = Store(path)
     try:
-        assert upgraded.conn.execute("PRAGMA user_version").fetchone()[0] == 46
+        assert upgraded.conn.execute("PRAGMA user_version").fetchone()[0] == 50
         # The existing unit keeps the value it was judged by: 50.
         assert aircon_units.list_aircon(upgraded)[0]["cooling_drop_floor_c_x10"] == 50
     finally:

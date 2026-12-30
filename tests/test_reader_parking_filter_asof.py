@@ -14,12 +14,7 @@ def test_status_filter_uses_as_of_day_status(clinic):
     store, staff = clinic["store"], clinic["attorney"]["id"]
     bay = parking.add_bay(store, ACTOR, code="P1")
     permit = parking.add_permit(
-        store,
-        ACTOR,
-        bay["id"],
-        starts_on="2026-03-01",
-        ends_on="2026-03-31",
-        staff_id=staff,
+        store, ACTOR, bay["id"], starts_on="2026-03-01", ends_on="2026-03-31", staff_id=staff
     )
     parking.revoke_permit(store, ACTOR, permit["id"], reason="left", revoked_on="2026-04-10")
 

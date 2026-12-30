@@ -171,11 +171,7 @@ def _derive_permit(entry: entries.Record, day: date) -> None:
 
 
 def list_permits(
-    store: Store,
-    *,
-    bay_id: int | None = None,
-    status: str | None = None,
-    as_of: object = None,
+    store: Store, *, bay_id: int | None = None, status: str | None = None, as_of: object = None
 ) -> list[entries.Record]:
     """Permits in the status they held on the as-of day.
 

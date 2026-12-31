@@ -30,6 +30,31 @@ CHOICES = {
 }
 
 
+def _pin_screen_day(monkeypatch, day="2026-01-06"):
+    """Pin every screen today source to the scenario day."""
+    import datetime as datetime_module
+    from datetime import date, datetime
+
+    from casebridge import screen_today
+
+    fixed = datetime.fromisoformat(day + "T09:00:00+00:00")
+
+    class _FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
+
+    class _FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls.fromisoformat(day)
+
+    # The appointment handler imports datetime at call time.
+    monkeypatch.setattr(datetime_module, "datetime", _FixedDateTime)
+    monkeypatch.setattr(screen_today, "datetime", _FixedDateTime)
+    monkeypatch.setattr(screen_today, "date", _FixedDate)
+
+
 def _screen(tmp_path):
     choices = tmp_path / "clinic-choices.json"
     choices.write_text(json.dumps(CHOICES))
@@ -301,7 +326,8 @@ def test_privacy122_fchmod_masked_funder_print(tmp_path):
     screen.store.close()
 
 
-def test_timezone129_clinic_zone_dst_past_deadline(tmp_path):
+def test_timezone129_clinic_zone_dst_past_deadline(tmp_path, monkeypatch):
+    _pin_screen_day(monkeypatch)
     """Task129: clinic IANA timezone choice, datetime-local, DST gap
     refused, ambiguous warned, past refused, deadline end-of-day."""
     screen, choices = _screen(tmp_path)

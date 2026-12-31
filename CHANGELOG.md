@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A backdated petty-cash movement now has to fit every day from
+  its own day onward: a spend dated before its top-up no longer
+  leaves that earlier day below zero, and a backdated top-up no
+  longer pushes an earlier day over the float limit.
+
+- Paying a disbursement or client expense again after its payment
+  was reversed, or deciding again after a decision was reversed,
+  can no longer be dated before the reversal: the backdated entry
+  used to clear the reversal and rewrite the month the money came
+  back in. It is refused by name; the reversal day itself records.
 - A past-day QA report now stands on that day: a review scheduled
   after the day is absent, one completed after it was still open
   with no verdict, and a corrective action completed after it was

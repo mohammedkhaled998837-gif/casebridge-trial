@@ -82,8 +82,8 @@ def test_commitments_and_report(clinic, partner):
         review_on="2026-02-01",
     )
     partnerships.add_protocol(store, ACTOR, mou_id=mou["id"], title="Escalation", area="escalation")
-    partnerships.transition_mou(store, ACTOR, mou["id"], "signed")
-    partnerships.transition_mou(store, ACTOR, mou["id"], "active")
+    partnerships.transition_mou(store, ACTOR, mou["id"], "signed", on="2026-01-15")
+    partnerships.transition_mou(store, ACTOR, mou["id"], "active", on="2026-01-16")
     commitment = partnerships.add_commitment(
         store,
         ACTOR,

@@ -10,14 +10,31 @@ from datetime import date, timedelta
 
 import pytest
 
-from casebridge import fire_safety, first_aid
+from casebridge import fire_safety, first_aid, validation
 from casebridge.errors import ValidationError
 from tests.conftest import ACTOR
 
 
-def test_future_safety_checks_and_drill_refused_by_name(clinic):
+def _pin_equipment_day(monkeypatch, day):
+    """Pin the equipment engine's today to the scenario day."""
+    from datetime import date
+
+    from casebridge import equipment_engine
+
+    class _FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls.fromisoformat(day)
+
+    monkeypatch.setattr(equipment_engine, "date", _FixedDate)
+
+
+def test_future_safety_checks_and_drill_refused_by_name(clinic, monkeypatch):
+    scenario_day = date(2026, 1, 10)
+    monkeypatch.setattr(validation, "today", lambda: scenario_day)
+    _pin_equipment_day(monkeypatch, scenario_day.isoformat())
     store, staff = clinic["store"], clinic["attorney"]["id"]
-    future = (date.today() + timedelta(days=30)).isoformat()
+    future = (scenario_day + timedelta(days=30)).isoformat()
     extinguisher = fire_safety.add_equipment(
         store,
         ACTOR,
@@ -51,7 +68,7 @@ def test_future_safety_checks_and_drill_refused_by_name(clinic):
         extinguisher["id"],
         checked_by_staff_id=staff,
         outcome="pass",
-        checked_on=date.today().isoformat(),
+        checked_on=scenario_day.isoformat(),
     )
-    assert checked["last_checked_on"] == date.today().isoformat()
+    assert checked["last_checked_on"] == scenario_day.isoformat()
     assert checked["ready"] is True

@@ -154,11 +154,11 @@ def test_early_archive_hold_and_due(clinic):
     _closed_matter(clinic, closed_on="2026-03-10")
     retention.set_policy(store, ACTOR, record_type="matter", retain_months=6, action="destroy")
     retention.generate_schedule(store, ACTOR)
-    item = retention.list_items(store, record_type="matter")[0]
+    item = retention.list_items(store, record_type="matter", as_of="2026-03-10")[0]
     assert item["retain_until"] == "2026-09-10"  # 6 months by hand
     archived = retention.archive_item(store, ACTOR, item["id"], archived_on="2026-04-01")
     assert archived["status"] == "archived"
-    assert archived["due"] is False  # retention still running
+    assert retention.get_item(store, item["id"], as_of="2026-04-01")["due"] is False
     held = retention.place_hold(
         store,
         ACTOR,

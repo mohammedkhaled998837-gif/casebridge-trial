@@ -148,7 +148,17 @@ def test_caseload_credentials_cli_flow(tmp_path, capsys):
         == 0
     )
     assert out(capsys)["suppressed"] is True
-    assert run(db, "caseload-review-start", "--reviewer-staff-id", str(staff["id"])) == 0
+    assert (
+        run(
+            db,
+            "caseload-review-start",
+            "--reviewer-staff-id",
+            str(staff["id"]),
+            "--reviewed-on",
+            "2026-02-02",
+        )
+        == 0
+    )
     review = out(capsys)
     assert run(db, "caseload-propose", str(review["id"])) == 0
     assert out(capsys)["count"] == 0
@@ -248,9 +258,13 @@ def test_caseload_credentials_cli_flow(tmp_path, capsys):
         == 0
     )
     capsys.readouterr()
-    assert run(db, "mou-transition", str(mou["id"]), "--status", "signed") == 0
+    assert (
+        run(db, "mou-transition", str(mou["id"]), "--status", "signed", "--on", "2026-02-02") == 0
+    )
     capsys.readouterr()
-    assert run(db, "mou-transition", str(mou["id"]), "--status", "active") == 0
+    assert (
+        run(db, "mou-transition", str(mou["id"]), "--status", "active", "--on", "2026-02-03") == 0
+    )
     capsys.readouterr()
     assert run(db, "report-partnerships", "--as-of", "2026-03-01") == 0
     assert out(capsys)["totals"]["active"] == 1

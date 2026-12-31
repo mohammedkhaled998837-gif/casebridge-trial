@@ -5,6 +5,42 @@ import json
 from casebridge.cli import main
 
 
+def _pin_health_day(monkeypatch, day):
+    """Pin health's SQL today (SQLite date('now')) to the scenario day."""
+    from casebridge import observability
+
+    real_declared = observability.declared_counts
+    real_equipment = observability.equipment_counts
+
+    def declared(conn, specs):
+        return real_declared(
+            conn,
+            tuple(
+                spec.replace("date('now'", f"date('{day}'")
+                .replace("datetime('now'", f"datetime('{day}'")
+                .replace("julianday('now'", f"julianday('{day}'")
+                for spec in specs
+            ),
+        )
+
+    class _Conn:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, *args):
+            sql = (
+                sql.replace("date('now'", f"date('{day}'")
+                .replace("datetime('now'", f"datetime('{day}'")
+                .replace("julianday('now'", f"julianday('{day}'")
+            )
+            return self._conn.execute(sql, *args)
+
+    monkeypatch.setattr(observability, "declared_counts", declared)
+    monkeypatch.setattr(
+        observability, "equipment_counts", lambda specs, conn: real_equipment(specs, _Conn(conn))
+    )
+
+
 def run(db, *argv):
     return main(
         ["--db", str(db), "--actor", "Sue Park", "--country", "United Kingdom", "--json", *argv]
@@ -15,7 +51,8 @@ def out(capsys):
     return json.loads(capsys.readouterr().out)
 
 
-def test_translation_archive_cli_flow(tmp_path, capsys):
+def test_translation_archive_cli_flow(tmp_path, capsys, monkeypatch):
+    _pin_health_day(monkeypatch, "2027-05-21")
     db = tmp_path / "clinic.db"
     assert run(db, "init") == 0
     capsys.readouterr()

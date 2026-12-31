@@ -14,9 +14,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
-from casebridge import settings
+from casebridge import screen_today, settings
 from casebridge.errors import ValidationError
-from casebridge.screen_today import _zone
+from casebridge.screen_today import _today, _zone
 from casebridge.settings import clinic_day_bounds
 
 
@@ -38,9 +38,25 @@ def test_tzdata_declared_for_windows_only() -> None:
     assert ";sys_platform=='win32'" in marker, tzdata[0]
 
 
-def test_zone_fallback_is_timezone_utc_not_zoneinfo() -> None:
+def test_zone_fallback_is_timezone_utc_not_zoneinfo(monkeypatch) -> None:
+    # Pin the today page's day sources to the scenario day so the
+    # fallback is judged on 2026-01-07 whatever day the suite runs.
+    class _ScenarioDate(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 1, 7)
+
+    class _ScenarioDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            base = datetime(2026, 1, 7, 12, 0, tzinfo=timezone.utc)
+            return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
+
+    monkeypatch.setattr(screen_today, "date", _ScenarioDate)
+    monkeypatch.setattr(screen_today, "datetime", _ScenarioDatetime)
     empty = SimpleNamespace(choices=lambda: SimpleNamespace(clinic_timezone=""))
     assert _zone(empty) is timezone.utc
+    assert _today(empty) == date(2026, 1, 7)
 
     def no_choices() -> SimpleNamespace:
         # The real program raises a named CasebridgeError (here

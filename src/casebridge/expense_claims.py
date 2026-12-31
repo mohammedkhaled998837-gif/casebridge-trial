@@ -128,6 +128,14 @@ def decide_expense_claim(
         )
         if day < date.fromisoformat(str(claim["expense_on"])):
             raise ValidationError("decision date cannot precede the expense date")
+        # A decision after a reversal stands from the reversal day:
+        # dating it earlier would overwrite the reversed decision
+        # that still stood on those days.
+        helpers.require_order(
+            day,
+            claim["decision_reversed_on"],
+            "decision date cannot precede the decision reversal date",
+        )
         helpers.update_audited(
             conn,
             actor,
@@ -149,6 +157,14 @@ def pay_expense_claim(store: Store, actor: str, claim_id: int, *, on: object = N
         )
         if claim["decided_on"] and day < date.fromisoformat(str(claim["decided_on"])):
             raise ValidationError("payment date cannot precede the approval date")
+        # Paying again after a reversal stands from the reversal
+        # day: dating it earlier would clear the reversal and
+        # rewrite the month the first payment was returned in.
+        helpers.require_order(
+            day,
+            claim["payment_reversed_on"],
+            "payment date cannot precede the payment reversal date",
+        )
         helpers.update_fields(
             conn,
             "client_expense_claims",

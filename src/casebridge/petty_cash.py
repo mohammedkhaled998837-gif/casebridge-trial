@@ -43,6 +43,41 @@ def _balance(conn: entries.Conn, float_id: int, as_of: date | None = None) -> in
     return int(row[0])
 
 
+def _check_timeline(
+    conn: entries.Conn, float_id: int, day: date, delta_cents: int, limit_cents: int | None
+) -> None:
+    """A dated movement must fit the whole timeline from its day on.
+
+    Checking only today's balance lets a spend dated before its
+    top-up through, leaving that earlier day below zero, and a
+    backdated top-up can push an earlier day over the limit even
+    when today fits. The movement shifts every balance from its
+    day onward by the same amount, so each later movement day is
+    checked with the shift applied.
+    """
+    rows = conn.execute(
+        "SELECT occurred_on AS day FROM petty_transactions WHERE float_id = ?"
+        " UNION SELECT voided_on FROM petty_transactions"
+        " WHERE float_id = ? AND voided_on IS NOT NULL",
+        (float_id, float_id),
+    ).fetchall()
+    days = sorted(
+        {day} | {date.fromisoformat(str(r[0])) for r in rows if str(r[0]) > day.isoformat()}
+    )
+    for check_day in days:
+        balance = _balance(conn, float_id, as_of=check_day) + delta_cents
+        if balance < 0:
+            raise RuleError(
+                f"movement on {day.isoformat()} would take the float to {balance} cents"
+                f" on {check_day.isoformat()}; a float cannot go below zero"
+            )
+        if limit_cents is not None and balance > limit_cents:
+            raise RuleError(
+                f"movement on {day.isoformat()} would take the float to {balance} cents"
+                f" on {check_day.isoformat()}, above its limit {limit_cents}"
+            )
+
+
 def _float_flags(conn: entries.Conn, petty: entries.Record, day: date, float_id: int) -> None:
     petty["custodian_name"] = helpers.row_name(conn, "staff", petty["custodian_staff_id"])
     if petty["premises_id"] is not None:
@@ -193,6 +228,13 @@ def record_transaction(
                 f"top-up would take float {petty['code']} to {balance + amount_cents},"
                 f" above its limit {petty['limit_cents']}"
             )
+        _check_timeline(
+            conn,
+            float_id,
+            day,
+            -amount_cents if kind == "spend" else amount_cents,
+            helpers.row_int(petty, "limit_cents") if kind == "top_up" else None,
+        )
         txn_id = helpers.insert_fields(
             conn,
             "petty_transactions",
@@ -237,6 +279,14 @@ def void_transaction(
             txn["amount_cents"]
         ):
             raise RuleError("voiding this transaction would take the float below zero")
+        amount = int(txn["amount_cents"])
+        _check_timeline(
+            conn,
+            helpers.row_int(txn, "float_id"),
+            day,
+            amount if txn["kind"] == "spend" else -amount,
+            None,
+        )
         helpers.update_fields(
             conn,
             "petty_transactions",

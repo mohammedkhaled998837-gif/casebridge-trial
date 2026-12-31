@@ -10,13 +10,36 @@ today's deadlines.
 """
 
 import os
-from datetime import date, timezone
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
-from casebridge import observability, settings
+from casebridge import observability, screen_today, settings
 from casebridge.errors import ValidationError
 from casebridge.screen_today import _today, _zone
 from casebridge.store import private_file_mode_decision
+
+
+def _pin_scenario_day(monkeypatch):
+    """Pin the today page's day sources to 2026-01-07.
+
+    The fallback must return the scenario day whatever day the
+    suite runs, so the assertions name that day instead of
+    comparing against the real calendar day.
+    """
+
+    class _ScenarioDate(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 1, 7)
+
+    class _ScenarioDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            base = datetime(2026, 1, 7, 12, 0, tzinfo=timezone.utc)
+            return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
+
+    monkeypatch.setattr(screen_today, "date", _ScenarioDate)
+    monkeypatch.setattr(screen_today, "datetime", _ScenarioDatetime)
 
 
 def test_private_file_mode_decision_is_one_rule_for_both_platforms():
@@ -47,7 +70,9 @@ def test_health_windows_mode_0666_is_not_degraded(clinic, monkeypatch):
     assert result["status"] == "ok"
 
 
-def test_today_and_zone_survive_unentered_choices() -> None:
+def test_today_and_zone_survive_unentered_choices(monkeypatch) -> None:
+    _pin_scenario_day(monkeypatch)
+
     def no_choices() -> SimpleNamespace:
         # The real program raises a named CasebridgeError (here
         # ValidationError from load_user_choices) when choices are
@@ -56,10 +81,11 @@ def test_today_and_zone_survive_unentered_choices() -> None:
 
     screen = SimpleNamespace(choices=no_choices)
     assert _zone(screen) is timezone.utc
-    assert _today(screen) == date.today()
+    assert _today(screen) == date(2026, 1, 7)
 
 
-def test_today_and_zone_survive_corrupt_choices_file(tmp_path) -> None:
+def test_today_and_zone_survive_corrupt_choices_file(tmp_path, monkeypatch) -> None:
+    _pin_scenario_day(monkeypatch)
     # A choices file that is corrupt JSON, or saved in a broken
     # encoding, is a named CasebridgeError from load_user_choices,
     # so the today page falls back instead of crashing.
@@ -68,10 +94,11 @@ def test_today_and_zone_survive_corrupt_choices_file(tmp_path) -> None:
         path.write_bytes(raw)
         screen = SimpleNamespace(choices=lambda p=path: settings.load_user_choices(p))
         assert _zone(screen) is timezone.utc
-        assert _today(screen) == date.today()
+        assert _today(screen) == date(2026, 1, 7)
 
 
-def test_today_and_zone_survive_unresolvable_zone() -> None:
+def test_today_and_zone_survive_unresolvable_zone(monkeypatch) -> None:
+    _pin_scenario_day(monkeypatch)
     screen = SimpleNamespace(choices=lambda: SimpleNamespace(clinic_timezone="No/Such_Zone"))
     assert _zone(screen) is timezone.utc
-    assert _today(screen) == date.today()
+    assert _today(screen) == date(2026, 1, 7)

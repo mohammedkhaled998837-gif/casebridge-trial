@@ -231,6 +231,14 @@ def decide_disbursement(
         )
         if day < helpers.row_date(item, "incurred_on"):
             raise ValidationError("decision date cannot precede the incurred date")
+        # A decision after a reversal stands from the reversal day:
+        # dating it earlier would overwrite the reversed decision
+        # that still stood on those days.
+        helpers.require_order(
+            day,
+            item["decision_reversed_on"],
+            "decision date cannot precede the decision reversal date",
+        )
         helpers.update_audited(
             conn,
             actor,
@@ -256,6 +264,14 @@ def pay_disbursement(
             raise StateError(f"disbursement {disbursement_id} is {item['status']}; cannot pay it")
         if item["decided_on"] and day < helpers.row_date(item, "decided_on"):
             raise ValidationError("payment date cannot precede the approval date")
+        # Paying again after a reversal stands from the reversal
+        # day: dating it earlier would clear the reversal and
+        # rewrite the month the first payment was returned in.
+        helpers.require_order(
+            day,
+            item["payment_reversed_on"],
+            "payment date cannot precede the payment reversal date",
+        )
         helpers.update_fields(
             conn,
             "matter_disbursements",

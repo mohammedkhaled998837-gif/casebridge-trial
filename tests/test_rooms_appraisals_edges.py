@@ -21,6 +21,42 @@ from casebridge.errors import RuleError
 from tests.conftest import ACTOR
 
 
+def _pin_health_day(monkeypatch, day):
+    """Pin health's SQL today (SQLite date('now')) to the scenario day."""
+    from casebridge import observability
+
+    real_declared = observability.declared_counts
+    real_equipment = observability.equipment_counts
+
+    def declared(conn, specs):
+        return real_declared(
+            conn,
+            tuple(
+                spec.replace("date('now'", f"date('{day}'")
+                .replace("datetime('now'", f"datetime('{day}'")
+                .replace("julianday('now'", f"julianday('{day}'")
+                for spec in specs
+            ),
+        )
+
+    class _Conn:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, *args):
+            sql = (
+                sql.replace("date('now'", f"date('{day}'")
+                .replace("datetime('now'", f"datetime('{day}'")
+                .replace("julianday('now'", f"julianday('{day}'")
+            )
+            return self._conn.execute(sql, *args)
+
+    monkeypatch.setattr(observability, "declared_counts", declared)
+    monkeypatch.setattr(
+        observability, "equipment_counts", lambda specs, conn: real_equipment(specs, _Conn(conn))
+    )
+
+
 def _seed(clinic):
     store = clinic["store"]
     site = premises.add_premises(store, ACTOR, name="Main office")
@@ -115,7 +151,8 @@ def test_csv_exports_never_carry_private_fields(clinic, tmp_path):
         assert len(rows) == 2, entity  # header + one record
 
 
-def test_health_counts_and_metrics(clinic):
+def test_health_counts_and_metrics(clinic, monkeypatch):
+    _pin_health_day(monkeypatch, "2026-12-25")
     _seed(clinic)
     health = observability.health(clinic["store"])
     assert health["schema_version"] == 50

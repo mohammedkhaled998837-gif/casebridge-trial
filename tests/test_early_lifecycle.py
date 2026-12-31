@@ -174,7 +174,20 @@ def test_cross_field_precedence(clinic) -> None:
         )
 
 
-def test_defibrillator_ready_flag_and_attention_rule(clinic) -> None:
+def test_defibrillator_ready_flag_and_attention_rule(clinic, monkeypatch) -> None:
+    # The scenario stands on 2026-02-02 (the report day below);
+    # readiness derives from that day, not the real calendar day,
+    # so pin every today source the detail path reads.
+    from casebridge import equipment_engine, equipment_lifecycle
+
+    class _ScenarioDate(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 2, 2)
+
+    monkeypatch.setattr(equipment_engine, "date", _ScenarioDate)
+    monkeypatch.setattr(equipment_lifecycle, "date", _ScenarioDate)
+    monkeypatch.setattr(defibrillators, "date", _ScenarioDate)
     store = clinic["store"]
     staff = clinic["attorney"]["id"]
     unit = defibrillators.add_defibrillator(

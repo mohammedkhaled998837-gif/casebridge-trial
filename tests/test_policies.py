@@ -43,7 +43,9 @@ def test_approval_rules(clinic):
             ACTOR,
             policy["id"],
             approved_by_staff_id=clinic["supervisor"]["id"],
+            effective_on="2026-02-01",
             review_due_on="2027-01-01",
+            on="2026-01-20",
         )
     policies.submit_policy(store, ACTOR, policy["id"])
     with pytest.raises(RuleError):  # owner is attorney, not approver role
@@ -52,7 +54,9 @@ def test_approval_rules(clinic):
             ACTOR,
             policy["id"],
             approved_by_staff_id=clinic["attorney"]["id"],
+            effective_on="2026-02-01",
             review_due_on="2027-01-01",
+            on="2026-01-20",
         )
     with pytest.raises(ValidationError):  # review must follow effective
         policies.approve_policy(

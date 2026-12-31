@@ -11,6 +11,31 @@ from casebridge.screen import Screen
 HEADER = "full_name,language,household_size,monthly_income_cents,contact\n"
 
 
+def _pin_screen_day(monkeypatch, day="2026-01-06"):
+    """Pin every screen today source to the scenario day."""
+    import datetime as datetime_module
+    from datetime import date, datetime
+
+    from casebridge import screen_today
+
+    fixed = datetime.fromisoformat(day + "T09:00:00+00:00")
+
+    class _FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
+
+    class _FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls.fromisoformat(day)
+
+    # The appointment handler imports datetime at call time.
+    monkeypatch.setattr(datetime_module, "datetime", _FixedDateTime)
+    monkeypatch.setattr(screen_today, "datetime", _FixedDateTime)
+    monkeypatch.setattr(screen_today, "date", _FixedDate)
+
+
 def preview_id_of(preview):
     match = re.search(r"preview_id=([\w-]+)", preview)
     assert match, preview
@@ -330,7 +355,8 @@ def test_other_program46_utf16_xlsx_undefined_cp1256(clinic, tmp_path):
     screen.store.close()
 
 
-def test_task56_reject_note_interpreter_jose_blankline_utf16nobom(clinic, tmp_path):
+def test_task56_reject_note_interpreter_jose_blankline_utf16nobom(clinic, tmp_path, monkeypatch):
+    _pin_screen_day(monkeypatch)
     from casebridge.import_files import decode_csv_bytes
 
     screen = make_screen(tmp_path)
@@ -435,7 +461,8 @@ def test_task56_reject_note_interpreter_jose_blankline_utf16nobom(clinic, tmp_pa
     screen.store.close()
 
 
-def test_task72_duplicate_preview_count_interpreter_and_language(clinic, tmp_path):
+def test_task72_duplicate_preview_count_interpreter_and_language(clinic, tmp_path, monkeypatch):
+    _pin_screen_day(monkeypatch)
     screen = make_screen(tmp_path)
     t = {"token": screen.token}
     text = HEADER + (

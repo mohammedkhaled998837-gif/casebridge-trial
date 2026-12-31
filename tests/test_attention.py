@@ -140,7 +140,11 @@ def test_attention_caseload_credentials_items(clinic):
     store.conn.commit()
     impact.add_outcome(store, ACTOR, title="Access", level="short")
     interpreter_qa.log_feedback(
-        store, ACTOR, interpreter_id=clinic["interpreter"]["id"], severity="high"
+        store,
+        ACTOR,
+        interpreter_id=clinic["interpreter"]["id"],
+        severity="high",
+        received_on="2026-02-15",
     )
     partner = partners.add_partner(
         store, ACTOR, organisation="Alliance", issue_areas="housing", response_target_days=7
@@ -155,8 +159,8 @@ def test_attention_caseload_credentials_items(clinic):
         review_on="2026-02-01",
     )
     partnerships.add_protocol(store, ACTOR, mou_id=mou["id"], title="Referrals")
-    partnerships.transition_mou(store, ACTOR, mou["id"], "signed")
-    partnerships.transition_mou(store, ACTOR, mou["id"], "active")
+    partnerships.transition_mou(store, ACTOR, mou["id"], "signed", on="2026-01-15")
+    partnerships.transition_mou(store, ACTOR, mou["id"], "active", on="2026-01-16")
     report = attention.attention_report(store, as_of="2026-03-01", choices=CHOICES)
     areas = {item["area"] for item in report["items"]}
     assert {"wellbeing", "impact", "interpreter_qa", "partnerships"} <= areas

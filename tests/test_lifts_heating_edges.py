@@ -9,6 +9,56 @@ from casebridge.errors import RuleError, StateError, ValidationError
 ACTOR = "coordinator"
 
 
+def _pin_equipment_day(monkeypatch, day):
+    """Pin the equipment engine's today to the scenario day."""
+    from datetime import date
+
+    from casebridge import equipment_engine
+
+    class _FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls.fromisoformat(day)
+
+    monkeypatch.setattr(equipment_engine, "date", _FixedDate)
+
+
+def _pin_health_day(monkeypatch, day):
+    """Pin health's SQL today (SQLite date('now')) to the scenario day."""
+    from casebridge import observability
+
+    real_declared = observability.declared_counts
+    real_equipment = observability.equipment_counts
+
+    def declared(conn, specs):
+        return real_declared(
+            conn,
+            tuple(
+                spec.replace("date('now'", f"date('{day}'")
+                .replace("datetime('now'", f"datetime('{day}'")
+                .replace("julianday('now'", f"julianday('{day}'")
+                for spec in specs
+            ),
+        )
+
+    class _Conn:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, *args):
+            sql = (
+                sql.replace("date('now'", f"date('{day}'")
+                .replace("datetime('now'", f"datetime('{day}'")
+                .replace("julianday('now'", f"julianday('{day}'")
+            )
+            return self._conn.execute(sql, *args)
+
+    monkeypatch.setattr(observability, "declared_counts", declared)
+    monkeypatch.setattr(
+        observability, "equipment_counts", lambda specs, conn: real_equipment(specs, _Conn(conn))
+    )
+
+
 def test_lift_isolation_cycle(clinic):
     store, staff = clinic["store"], clinic["attorney"]["id"]
     lift = lifts.add_lift(store, ACTOR, code="lift-1", service_interval_days=182)
@@ -156,7 +206,8 @@ def test_fridge_quarantine_cycle(clinic):
     assert report["quarantined"] == [] and len(report["never_logged"]) == 1
 
 
-def test_defibrillator_readiness(clinic):
+def test_defibrillator_readiness(clinic, monkeypatch):
+    _pin_equipment_day(monkeypatch, "2026-01-10")
     store, staff = clinic["store"], clinic["attorney"]["id"]
     unit = defibrillators.add_defibrillator(
         store,
@@ -239,7 +290,8 @@ def test_attention_surfaces_lifts_heating(clinic):
     assert {"lifts", "heating", "kitchen_fridges", "defibrillators"} <= areas
 
 
-def test_health_and_metrics_counts(clinic):
+def test_health_and_metrics_counts(clinic, monkeypatch):
+    _pin_health_day(monkeypatch, "2026-01-12")
     store = _seed(clinic)
     health = observability.health(store)
     assert health["schema_version"] == 50

@@ -55,7 +55,21 @@ def today() -> _RealDate:
     return DESK_DAY
 
 
-class DeskDate(_RealDate):
+class _LikeDate(type(_RealDate)):
+    """Every real date counts as a desk date, a datetime included, as in the standard library."""
+
+    def __instancecheck__(cls, instance):
+        return isinstance(instance, _RealDate)
+
+
+class _LikeDatetime(type(_RealDatetime)):
+    """Every real datetime counts as a desk datetime."""
+
+    def __instancecheck__(cls, instance):
+        return isinstance(instance, _RealDatetime)
+
+
+class DeskDate(_RealDate, metaclass=_LikeDate):
     """A date whose today() is the desk day."""
 
     @classmethod
@@ -63,7 +77,7 @@ class DeskDate(_RealDate):
         return cls(DESK_DAY.year, DESK_DAY.month, DESK_DAY.day)
 
 
-class DeskDatetime(_RealDatetime):
+class DeskDatetime(_RealDatetime, metaclass=_LikeDatetime):
     """A datetime whose now()/today()/utcnow() read the desk clock."""
 
     @classmethod

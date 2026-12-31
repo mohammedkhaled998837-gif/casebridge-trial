@@ -253,10 +253,12 @@ def involvement_report(
         for rec in recs:
             by_status[str(rec["status"])] = by_status.get(str(rec["status"]), 0) + 1
         expenses = store.conn.execute(
-            "SELECT e.status AS status, COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS total"
+            "SELECT CASE WHEN e.decided_on > ? THEN 'submitted' "
+            "WHEN e.paid_on > ? THEN 'approved' ELSE e.status END AS status,"
+            " COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS total"
             " FROM panel_expenses e JOIN panel_members m ON m.id = e.member_id"
-            " WHERE m.panel_id = ? GROUP BY e.status",
-            (panel_id,),
+            " WHERE m.panel_id = ? AND e.claimed_on <= ? GROUP BY 1",
+            (day.isoformat(), day.isoformat(), panel_id, day.isoformat()),
         ).fetchall()
         last_held = panel["last_held_on"]
         anchor = last_held or panel["starts_on"]

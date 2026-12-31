@@ -9,7 +9,7 @@ requester before it can be paid.
 
 from datetime import date
 
-from . import helpers, listing, procurement, validation
+from . import helpers, history, listing, procurement, validation
 from .entries import Conn, Counts, Record
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -167,48 +167,13 @@ list_orders = listing.detail_lister(
 )
 
 
-def _present_invoice_as_of(invoice: Record, day: date) -> None:
-    """Show the invoice as it stood on ``day`` (money case 11).
-
-    A closed month never changes: a dispute recorded in January
-    must not rewrite December's report, so each transition counts
-    from its own recorded day. Rows from before those days were
-    recorded keep NULL and present with their stored status; the
-    day is not invented.
-    """
-
-    def _day(field: str) -> date | None:
-        value = invoice.get(field)
-        return date.fromisoformat(str(value)) if value else None
-
-    approved_on = _day("approved_on")
-    disputed_on = _day("disputed_on")
-    returned_on = _day("dispute_returned_on")
-    paid_on = _day("paid_on")
-    if disputed_on and disputed_on <= day and (returned_on is None or day < returned_on):
-        invoice["status"] = "disputed"
-        invoice["paid_on"] = None
-    elif invoice["status"] == "disputed" and disputed_on and day < disputed_on:
-        invoice["status"] = "approved" if approved_on and approved_on <= day else "received"
-        invoice["dispute_note"] = ""
-    elif invoice["status"] == "paid" and paid_on and paid_on > day:
-        # Paid after the report day: on that day it was still approved
-        # and unpaid, and the payment belongs to its own month.
-        invoice["status"] = "approved"
-        invoice["paid_on"] = None
-    if approved_on and approved_on > day and invoice["status"] == "approved":
-        invoice["status"] = "received"
-        invoice["approved_by_staff_id"] = None
-        invoice["approved_on"] = None
-    if disputed_on and disputed_on > day:
-        invoice["disputed_on"] = None
-        invoice["dispute_returned_on"] = None
-
-
 def invoice_detail(conn: Conn, invoice_id: int, *, as_of: date | None = None) -> Record:
     invoice = helpers.fetch_dict(conn, "supplier_invoices", invoice_id)
     day = as_of or date.today()
-    _present_invoice_as_of(invoice, day)
+    history.restore(conn, "supplier_invoices", invoice, day)
+    procurement._present_invoice_as_of(invoice, day)
+    if not invoice["disputed_on"]:
+        invoice["dispute_note"] = ""
     invoice["overdue"] = bool(
         invoice["status"] in ("received", "approved")
         and date.fromisoformat(str(invoice["due_on"])) < day
@@ -410,6 +375,8 @@ def transition_invoice(
                 raise RuleError("purchase order requester cannot approve its invoice")
         if to_status == "disputed" and not dispute_note:
             raise ValidationError("dispute_note is required when disputing an invoice")
+        # Keep earlier approvals and dispute cycles when date fields are reused.
+        history.remember(conn, "supplier_invoices", invoice, day)
         helpers.update_fields(
             conn,
             "supplier_invoices",
@@ -455,7 +422,15 @@ def list_invoices(store: Store, *, status: str | None = None, as_of: object = No
 
 def _procurement_report_body(store: Store, day: date) -> Record:
     contracts = procurement.contracts_report_rows(store, day)
+    suppliers = procurement.list_suppliers(store)
+    for supplier in suppliers:
+        history.restore(store.conn, "suppliers", supplier, day)
     orders = list_orders(store)
+    for order in orders:
+        if order["cancelled_on"] and order["cancelled_on"] > day.isoformat():
+            order["status"] = "approved" if order["ordered_on"] else "draft"
+        if order["ordered_on"] and order["ordered_on"] > day.isoformat():
+            order["status"] = "draft"
     invoices = [
         i
         for i in list_invoices(store, as_of=day)
@@ -471,15 +446,7 @@ def _procurement_report_body(store: Store, day: date) -> Record:
     committed = sum(
         int(o["amount_cents"]) - paid_by_order.get(int(o["id"]), 0)
         for o in orders
-        if (
-            o["status"] in ("approved", "received")
-            or (
-                o["status"] == "cancelled"
-                and o.get("cancelled_on")
-                and date.fromisoformat(str(o["cancelled_on"])) > day
-            )
-        )
-        and (not o.get("ordered_on") or date.fromisoformat(str(o["ordered_on"])) <= day)
+        if o["status"] in ("approved", "received")
     )
     spend_by_category: Counts = {}
     order_category = {int(o["id"]): str(o["category"]) for o in orders}
@@ -492,7 +459,7 @@ def _procurement_report_body(store: Store, day: date) -> Record:
     return {
         "as_of": day.isoformat(),
         "totals": {
-            "active_suppliers": len(procurement.list_suppliers(store, status="active")),
+            "active_suppliers": helpers.status_count(suppliers, "active"),
             "active_contracts": len(contracts["active_contracts"]),
             "contracts_annual_value_cents": contracts["annual_value_cents"],
             "notice_overdue": len(contracts["notice_overdue"]),

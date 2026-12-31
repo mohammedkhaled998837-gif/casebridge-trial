@@ -114,6 +114,9 @@ def test_revoke_and_expiry(clinic):
         store, ACTOR, again["id"], reason="Role changed", on="2026-03-01"
     )
     assert revoked["status"] == "revoked"
+    assert len(it_access.list_grants(store, as_of="2026-02-01", status="active")) == 1
+    assert not it_access.list_grants(store, as_of="2026-02-16", status="active")
+    assert len(it_access.list_grants(store, as_of="2026-02-28", status="active")) == 1
 
 
 def test_licence_renewal_rules(clinic):
@@ -236,7 +239,8 @@ def test_retirement_blocked_by_grants_and_reviews(clinic):
         )
 
 
-def test_inactive_staff_grants_flagged_in_report(clinic):
+def test_inactive_staff_grants_flagged_in_report(clinic, desk_on):
+    desk_on("2026-05-20")
     store = clinic["store"]
     system = _system(clinic, licence_seats=5)
     it_access.grant_access(store, ACTOR, system_id=system["id"], staff_id=clinic["attorney"]["id"])

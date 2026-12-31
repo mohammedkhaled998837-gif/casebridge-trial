@@ -14,10 +14,11 @@ support, not accounting advice.
 import re
 from datetime import date, timedelta
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, validation
+from .corrections import correct_expense as correct_expense, manual_link
 from .entries import Conn, Record
 from .errors import RuleError, StateError, ValidationError
-from .grant_budgets import _spent_cents, budget_category
+from .grant_budgets import _spent_cents, budget_category, check_expense_budget
 from .store import Store
 
 GRANT_TRANSITIONS: dict[str, tuple[str, ...]] = {
@@ -48,6 +49,7 @@ ISO_4217 = frozenset(
 
 
 def _grant_flags(conn: Conn, grant: Record, day: date, grant_id: int) -> None:
+    history.restore(conn, "grants", grant, day)
     programme = helpers.get_row(conn, "programmes", int(grant["programme_id"]))
     grant["programme_name"] = programme["name"]
     budgets = helpers.select_rows(
@@ -73,7 +75,7 @@ def _grant_flags(conn: Conn, grant: Record, day: date, grant_id: int) -> None:
     )
     grant["expense_count"] = helpers.row_count(
         conn,
-        "grant_expenses WHERE grant_id = ? AND spent_on <= ?"
+        "grant_expenses WHERE grant_id = ? AND COALESCE(posted_on, spent_on) <= ?"
         " AND (voided = 0 OR (voided_on IS NOT NULL AND voided_on > ?))",
         (grant_id, day.isoformat(), day.isoformat()),
     )
@@ -324,6 +326,13 @@ def transition_grant(
         helpers.require_order(ends, starts, "ends_on cannot be before starts_on")
         if to_status == "active" and not (starts and ends):
             raise RuleError("an active grant needs starts_on and ends_on")
+        # A grant entered already awarded or active may start in a past
+        # period. Later changes, including closure, belong to the desk day.
+        if (
+            to_status in ("closed", "rejected")
+            or grant["created_at"][:10] < validation.today().isoformat()
+        ):
+            history.remember(conn, "grants", grant)
         helpers.update_audited(
             conn,
             actor,
@@ -359,55 +368,53 @@ def add_expense(
     spent = validation.parse_date(spent_on, "spent_on")
     description = validation.require_text(description, "description", max_len=500)
     with store.write() as conn:
-        grant = helpers.get_row(conn, "grants", grant_id)
-        if grant["status"] not in ("awarded", "active"):
-            raise StateError(
-                f"grant {grant_id} is {grant['status']}; expenses need an awarded grant"
-            )
-        helpers.require_order(
-            spent, grant["starts_on"], "spent_on cannot be before the grant starts_on"
+        link = manual_link(conn, grant_id, spent, category, description)
+        return _post_expense(
+            conn, actor, grant_id, category, amount_cents, spent, description, approved_by, link
         )
-        helpers.require_order(grant["ends_on"], spent, "spent_on cannot be after the grant ends_on")
-        if approved_by is not None:
-            approver = helpers.get_row(conn, "staff", approved_by)
-            if not approver["active"]:
-                raise RuleError(f"approver {approved_by} is inactive")
-        if spent > validation.today():
-            raise ValidationError("spent_on is in the future; record the expense when it happens")
-        line = conn.execute(
-            "SELECT allocated_cents FROM grant_budgets WHERE grant_id = ? AND category = ?",
-            (grant_id, category),
-        ).fetchone()
-        if line is None:
-            raise RuleError(
-                f"no budget line for category {category}; add a "
-                "budget line first so spending is planned"
-            )
-        if line is not None:
-            category_spent = _spent_cents(conn, grant_id, category)
-            if category_spent + amount_cents > int(line["allocated_cents"]):
-                raise RuleError(
-                    f"category {category} has {int(line['allocated_cents']) - category_spent}"
-                    f" cents left; expense of {amount_cents} exceeds it"
-                )
-        total_spent = _spent_cents(conn, grant_id)
-        if total_spent + amount_cents > int(grant["amount_cents"]):
-            raise RuleError(
-                f"grant has {int(grant['amount_cents']) - total_spent} cents left;"
-                f" expense of {amount_cents} exceeds it"
-            )
-        expense_id = helpers.insert_created(
-            conn,
-            "grant_expenses",
-            grant_id=grant_id,
-            category=category,
-            amount_cents=amount_cents,
-            spent_on=spent,
-            description=description,
-            approved_by=approved_by,
-        )
-        helpers.audit(conn, actor, "grant.expense", "grants", grant_id, category)
-        return helpers.fetch_dict(conn, "grant_expenses", expense_id)
+
+
+def _post_expense(
+    conn: Conn,
+    actor: str,
+    grant_id: int,
+    category: str,
+    amount_cents: int,
+    spent: date,
+    description: str,
+    approved_by: int | None,
+    link: int | None,
+) -> Record:
+    grant = helpers.get_row(conn, "grants", grant_id)
+    if grant["status"] not in ("awarded", "active"):
+        raise StateError(f"grant {grant_id} is {grant['status']}; expenses need an awarded grant")
+    helpers.require_order(
+        spent, grant["starts_on"], "spent_on cannot be before the grant starts_on"
+    )
+    helpers.require_order(grant["ends_on"], spent, "spent_on cannot be after the grant ends_on")
+    if approved_by is not None:
+        approver = helpers.get_row(conn, "staff", approved_by)
+        if not approver["active"]:
+            raise RuleError(f"approver {approved_by} is inactive")
+    if spent > validation.today():
+        raise ValidationError("spent_on is in the future; record the expense when it happens")
+    check_expense_budget(conn, helpers.row_dict(grant), category, amount_cents)
+    expense_id = helpers.insert_created(
+        conn,
+        "grant_expenses",
+        grant_id=grant_id,
+        category=category,
+        amount_cents=amount_cents,
+        spent_on=spent,
+        corrects_id=link,
+        posted_on=validation.today() if link else None,
+        description=description,
+        approved_by=approved_by,
+    )
+    if link:
+        helpers.audit(conn, actor, "grant.expense_correct", "grant_expenses", expense_id, str(link))
+    helpers.audit(conn, actor, "grant.expense", "grants", grant_id, category)
+    return helpers.fetch_dict(conn, "grant_expenses", expense_id)
 
 
 def void_expense(
@@ -426,7 +433,11 @@ def void_expense(
         grant = helpers.get_row(conn, "grants", int(expense["grant_id"]))
         if grant["status"] == "closed":
             raise StateError("grant is closed; expenses can no longer be voided")
-        helpers.require_order(voided, expense["spent_on"], "voided_on cannot be before spent_on")
+        helpers.require_order(
+            voided,
+            expense["posted_on"] or expense["spent_on"],
+            "voided_on cannot be before spent_on",
+        )
         conn.execute(
             "UPDATE grant_expenses SET voided = 1, void_reason = ?, voided_on = ? WHERE id = ?",
             (reason, voided.isoformat(), expense_id),

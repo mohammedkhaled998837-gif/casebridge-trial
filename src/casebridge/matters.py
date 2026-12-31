@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .audit_tail import audited
 from .declared import tuple_map
 from .errors import RuleError, StateError
@@ -162,6 +162,7 @@ def _transition_matter(
         expected = "open" if target == "on_hold" else "on_hold"
         if matter["status"] != expected:
             raise StateError(f"matter {matter_id} is {matter['status']}; cannot move to {target}")
+        history.remember(conn, "matters", matter)
         helpers.update_audited(
             conn,
             actor,
@@ -219,6 +220,7 @@ def close_matter(
                 f" {unverified} unverified required document(s)"
                 " (record a force_reason to close anyway)"
             )
+        history.remember(conn, "matters", matter, closed)
         helpers.update_fields(
             conn,
             "matters",
@@ -312,6 +314,7 @@ def update_matter(
             if matter["status"] == "closed":
                 raise StateError(f"matter {matter_id} is closed; reopen before reassign")
             _check_lead(conn, lead_staff_id)
+        history.remember(conn, "matters", matter)
         helpers.update_fields(
             conn,
             "matters",
@@ -336,6 +339,7 @@ def reopen_matter(store: Store, actor: str, matter_id: int, *, reason: str) -> e
         matter = helpers.get_row(conn, "matters", matter_id)
         if matter["status"] != "closed":
             raise StateError(f"matter {matter_id} is {matter['status']}; not closed")
+        history.remember(conn, "matters", matter)
         helpers.update_fields(
             conn,
             "matters",

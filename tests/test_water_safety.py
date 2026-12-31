@@ -7,7 +7,7 @@ from casebridge.errors import RuleError, StateError, ValidationError
 from tests.conftest import ACTOR
 
 
-def test_check_verdict_derived_from_temperature_and_flush(clinic):
+def test_check_verdict_derived_from_temperature_and_flush(clinic, uk_limits):
     store, staff = clinic["store"], clinic["attorney"]["id"]
     hot = water_safety.add_outlet(
         store, ACTOR, code="wt-1", kind="hot_tap", location_detail="secret room"
@@ -57,7 +57,7 @@ def test_check_verdict_derived_from_temperature_and_flush(clinic):
     assert "secret room" not in str(report)
 
 
-def test_cold_band_short_flush_and_retire(clinic):
+def test_cold_band_short_flush_and_retire(clinic, uk_limits):
     store, staff = clinic["store"], clinic["attorney"]["id"]
     cold = water_safety.add_outlet(
         store, ACTOR, code="WC-1", kind="cold_tap", last_flushed_on="2026-01-01"

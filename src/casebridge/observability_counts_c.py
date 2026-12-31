@@ -2,6 +2,13 @@
 
 from .observability_common import count_rows
 
+_UNPAID = """(SELECT MAX(0, c.reclaim_total_cents - c.paid_cents - COALESCE((
+    SELECT SUM(i.reclaim_cents) FROM gift_aid_claim_items i
+    JOIN donations d ON d.id = i.donation_id
+    WHERE i.claim_id = c.id AND d.status = 'refunded'
+), 0)) AS outstanding FROM gift_aid_claims c
+WHERE c.status IN ('submitted', 'part_paid'))""".replace("\n", " ")
+
 COUNTS_21_25: dict[int, tuple[str, ...]] = {
     21: count_rows(
         """
@@ -69,7 +76,7 @@ COUNTS_21_25: dict[int, tuple[str, ...]] = {
         """
     ),
     24: count_rows(
-        """
+        f"""
         asbestos_action_required: asbestos_materials WHERE @action_required
         asbestos_damaged: asbestos_materials WHERE condition = 'damaged' AND @!removed
         asbestos_inspection_overdue: asbestos_materials WHERE @!removed AND (last_inspected_on IS
@@ -82,11 +89,10 @@ COUNTS_21_25: dict[int, tuple[str, ...]] = {
         lost_property_stored: lost_property_items WHERE @stored
         lost_property_retention_passed: lost_property_items WHERE @stored AND date(found_on, '+'
           || retention_days || ' days') <= @today
-        gift_aid_awaiting_payment: gift_aid_claims WHERE @submitted+part_paid
+        gift_aid_awaiting_payment: {_UNPAID} WHERE outstanding > 0
         gift_aid_unclaimed_donations: donations d WHERE d.gift_aid_declared = 1 AND d.@received
           AND d.id NOT IN (SELECT donation_id FROM gift_aid_claim_items)
-        gift_aid_outstanding_cents: SELECT COALESCE(SUM(reclaim_total_cents - paid_cents), 0) FROM
-          gift_aid_claims WHERE @submitted+part_paid
+        gift_aid_outstanding_cents: SELECT COALESCE(SUM(outstanding), 0) FROM {_UNPAID}
         """
     ),
     25: count_rows(

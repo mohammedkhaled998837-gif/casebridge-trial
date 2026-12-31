@@ -89,6 +89,10 @@ def test_confirm_overlap_and_complete(clinic):
         cost_cents=11_500,
     )
     assert done["cost_cents"] == 11_500
+    earlier = interpreter_bookings.agency_report(store, as_of="2026-12-05T11:34:00+00:00")
+    assert earlier["totals"]["completed_cost_cents"] == 0
+    assert earlier["bookings"][0]["status"] == "confirmed"
+    assert earlier["bookings"][0]["cost_cents"] == 12000
     report = interpreter_bookings.agency_report(store, as_of="2026-12-06T09:00:00+00:00")
     assert "Layla" not in str(report)
     assert "SECRET-REF" not in str(report)

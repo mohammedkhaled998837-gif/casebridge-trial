@@ -57,7 +57,11 @@ def metrics_text(store: Store) -> str:
         "# TYPE casebridge_open_surveys gauge",
         f"casebridge_open_surveys {report['open_surveys']}",
     ]
+    if "omitted_limits" in report:
+        lines.append("# Omitted limits: " + ", ".join(report["omitted_limits"]))
     for key, help_text in GAUGES:
+        if key not in report:
+            continue
         name = f"casebridge_{key}"
         lines += [f"# HELP {name} {help_text}", f"# TYPE {name} gauge", f"{name} {report[key]}"]
     if report["database_bytes"] is not None:

@@ -162,3 +162,7 @@ def test_stocktake_discrepancies_and_report(clinic):
     assert report["totals"]["disposed"] == 1
     assert report["totals"]["audit_discrepancies"] == 1
     assert report["totals"]["service_overdue"] == 2
+    earlier = assets.assets_report(store, as_of="2026-01-31")
+    assert earlier["totals"]["live_value_cents"] == 360000
+    assert earlier["totals"]["disposed"] == 0
+    assert assets.assets_report(store, as_of="2026-03-09")["totals"]["audit_discrepancies"] == 0

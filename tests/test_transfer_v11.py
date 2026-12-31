@@ -61,7 +61,7 @@ def test_v11_round_trip(clinic, tmp_path):
         lead_staff_id=clinic["supervisor"]["id"],
     )
     bundle = transfer.export_bundle(store)
-    assert bundle["schema_version"] == 50
+    assert bundle["schema_version"] == 51
     fresh = Store(tmp_path / "fresh.db")
     try:
         counts = transfer.import_bundle(fresh, ACTOR, bundle)["counts"]

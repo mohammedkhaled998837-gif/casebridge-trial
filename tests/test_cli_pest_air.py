@@ -143,7 +143,7 @@ def test_pest_air_cli_flow(tmp_path, capsys):
 
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51
     assert health["pest_in_treatment"] == 1
     assert health["salt_total_stock_kg"] == 140
     assert health["continuity_open_actions"] == 0

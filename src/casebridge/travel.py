@@ -15,7 +15,7 @@ register and never enter audit details.
 from datetime import date, timedelta
 from typing import Any
 
-from . import entries, helpers, validation
+from . import entries, helpers, history, validation
 from .audit_tail import audited
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -73,6 +73,7 @@ def claim_detail(
         )
     day = as_of or date.today()
     claim = helpers.row_dict(helpers.get_row(conn, "travel_claims", claim_id))
+    history.restore(conn, "travel_claims", claim, day)
     _present_claim_as_of(claim, day)
     claim.update(
         staff_name=helpers.row_name(conn, "staff", claim["staff_id"]),
@@ -269,6 +270,7 @@ def withdraw_claim(store: Store, actor: str, claim_id: int, *, reason: str = "")
         claim = helpers.get_row(conn, "travel_claims", claim_id)
         if claim["status"] not in ("draft", "submitted"):
             raise StateError(f"claim {claim_id} is {claim['status']}; cannot withdraw")
+        history.remember(conn, "travel_claims", claim)
         helpers.update_fields(
             conn,
             "travel_claims",

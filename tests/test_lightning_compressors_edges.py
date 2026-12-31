@@ -184,7 +184,7 @@ def test_compressor_examination_cycle(clinic):
         air_compressors.decommission_compressor(store, ACTOR, unit["id"], note="again")
 
 
-def test_fuel_tank_bund_and_reserve(clinic):
+def test_fuel_tank_bund_and_reserve(clinic, uk_limits):
     store, staff = clinic["store"], clinic["attorney"]["id"]
     tank = fuel_tanks.add_tank(
         store, ACTOR, code="tank-1", capacity_litres=5000, bund_capacity_litres=5000, reserve_pct=20
@@ -327,7 +327,7 @@ def test_emergency_shower_flow_verdict(clinic):
         emergency_showers.decommission_shower(store, ACTOR, unit["id"], note="again")
 
 
-def test_lightning_compressors_attention_csv_and_health(clinic):
+def test_lightning_compressors_attention_csv_and_health(clinic, uk_limits):
     store, staff = clinic["store"], clinic["attorney"]["id"]
     system = lightning_protection.add_system(store, ACTOR, code="LPS-9")
     lightning_protection.record_inspection(
@@ -384,4 +384,4 @@ def test_lightning_compressors_attention_csv_and_health(clinic):
     assert health["lightning_systems_out_of_service"] == 1
     assert health["fuel_tank_bund_inadequate"] == 1
     assert health["emergency_shower_check_overdue"] >= 1
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51

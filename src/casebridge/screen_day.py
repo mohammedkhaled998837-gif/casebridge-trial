@@ -5,7 +5,7 @@ import secrets
 from pathlib import Path
 from typing import Any
 
-from . import attention, csv_import, helpers, reports, settings, transfer
+from . import attention, csv_import, helpers, national, reports, transfer
 from .errors import CasebridgeError
 from .screen_common import _backup_name, _clinic_currency
 from .store import Store
@@ -20,7 +20,7 @@ def page_end_day(screen: Any, ctx: dict[str, Any]) -> str:
 required></label>
 
 <label>Country (choose yours, none is assumed) 
-<input name="country" placeholder="Country name" required>
+<input name="country" placeholder="Optional country name">
 </label>
 <label><input type="checkbox" name="masked_export" value="yes">
 Masked export for sharing (hides name, contact and income)</label>
@@ -48,7 +48,7 @@ def handle_day(
     screen: Any, path: str, form: dict[str, str], file_bytes: bytes | None, actor: str
 ) -> str | None:
     if path == "/end-day":
-        country = settings.country_settings(form.get("country", ""))
+        country = national.lookup(form.get("country", ""))
         summary = reports.summary(screen.store, today=form["today"])
         attn = attention.attention_report(
             screen.store, as_of=form["today"], choices=screen.choices(), country=country
@@ -62,7 +62,7 @@ def handle_day(
         )
         return (
             f"matters={summary['matters_by_status']} attention={attn['counts']} "
-            f"persons_rows={exported['rows']}"
+            f"persons_rows={exported['rows']} omitted_limits={attn.get('omitted_limits', [])}"
         )
     if path == "/backup":
         # Versioned file every time; earlier backups are never

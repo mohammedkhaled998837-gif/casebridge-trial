@@ -83,7 +83,7 @@ def test_gritting_stock_never_negative(clinic):
     assert report["total_stock_kg"] == 500 and report["below_minimum"] == []
 
 
-def test_air_bands_and_calibration(clinic):
+def test_air_bands_and_calibration(clinic, uk_limits):
     store, staff = clinic["store"], clinic["attorney"]["id"]
     assert [air_quality.band_for(x) for x in (700, 900, 1200, 2000)] == [
         "good",

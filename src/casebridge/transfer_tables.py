@@ -48,7 +48,7 @@ grants: id programme_id funder reference amount_cents currency status applied_on
   reporting_due_on note created_at updated_at
 grant_budgets: id grant_id category allocated_cents created_at updated_at
 grant_expenses: id grant_id category amount_cents spent_on description approved_by voided
-  void_reason voided_on created_at
+  void_reason voided_on posted_on corrects_id created_at
 feedback_surveys: id title programme_id issue_area status opens_on closes_on response_target
   created_at updated_at
 feedback_responses: id survey_id token_hash submitted_on channel language issue_area overall
@@ -96,6 +96,16 @@ TABLE_COLUMNS = {
     # Dated recovery / write-off movements travel with the
     # disbursements they belong to, after them in insert order, so
     # a restored clinic's as-of reports keep each movement's day.
+    "gift_aid_movements": (
+        "id",
+        "claim_id",
+        "donation_id",
+        "kind",
+        "amount_cents",
+        "moved_on",
+        "created_at",
+    ),
+    "status_changes": ("id", "register", "row_id", "previous_values", "changed_on", "created_at"),
     "disbursement_movements": (
         "id",
         "disbursement_id",
@@ -123,6 +133,8 @@ TABLE_COLUMNS = {
         "status",
         "void_reason",
         "voided_on",
+        "posted_on",
+        "corrects_id",
         "note",
         "created_at",
         "updated_at",

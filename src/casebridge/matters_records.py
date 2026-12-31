@@ -4,7 +4,7 @@ Split from matters at the file-size seam; matters re-exports these
 names so existing imports keep working.
 """
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .audit_tail import audit_row
 from .errors import RuleError, StateError
 from .store import Store
@@ -137,6 +137,7 @@ def receive_document(
     validation.require_not_future(received, "received_on")
     with store.write() as conn:
         doc = helpers.get_row(conn, "documents", document_id)
+        history.remember(conn, "documents", doc, received)
         if doc["status"] != "needed":
             raise StateError(f"document {document_id} is {doc['status']}; cannot receive")
         conn.execute(
@@ -152,6 +153,7 @@ def verify_document(
     actor = helpers.require_actor(actor)
     with store.write() as conn:
         doc = helpers.get_row(conn, "documents", document_id)
+        history.remember(conn, "documents", doc)
         if doc["status"] != "received":
             raise StateError(
                 f"document {document_id} is {doc['status']}; only received documents verify"
@@ -174,6 +176,7 @@ def waive_document(
     target = "not_applicable" if not_applicable else "waived"
     with store.write() as conn:
         doc = helpers.get_row(conn, "documents", document_id)
+        history.remember(conn, "documents", doc)
         if doc["status"] in ("verified", "waived", "not_applicable"):
             raise StateError(f"document {document_id} is already {doc['status']}")
         conn.execute(
@@ -209,6 +212,7 @@ def update_deadline(
         if owner_id is not None:
             owner = helpers.get_row(conn, "staff", owner_id)
             helpers.require_active(owner, "staff", owner_id)
+        history.remember(conn, "deadlines", deadline)
         conn.execute(
             "UPDATE deadlines SET title = ?, due_on = ?, owner_id = ? WHERE id = ?",
             (
@@ -237,6 +241,7 @@ def correct_document(
     action = validation.require_choice(action, "action", ("correct", "unverify", "unreceive"))
     with store.write() as conn:
         doc = helpers.get_row(conn, "documents", document_id)
+        history.remember(conn, "documents", doc)
         if action == "unverify":
             if doc["status"] != "verified":
                 raise StateError(f"document {document_id} is {doc['status']}; not verified")

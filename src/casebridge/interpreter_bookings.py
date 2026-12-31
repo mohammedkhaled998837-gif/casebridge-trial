@@ -16,7 +16,7 @@ assesses interpreting quality; that stays with interpreter QA.
 
 from datetime import datetime, timedelta, timezone
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, validation
 from .entries import Conn, Record, StrList
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -127,6 +127,7 @@ def transition_agency(
 
 
 def _booking_flags(conn: Conn, booking: Record, moment: datetime, booking_id: int) -> None:
+    history.restore(conn, "agency_interpreter_bookings", booking, moment)
     agency = helpers.get_row(conn, "interpreter_agencies", int(booking["agency_id"]))
     booking["agency_code"] = str(agency["code"])
     starts = datetime.fromisoformat(str(booking["starts_at"]))
@@ -250,6 +251,7 @@ def confirm_booking(
         for other in others:
             if validation.normalize_name(str(other["interpreter_name"])) == folded:
                 raise RuleError("that interpreter is already confirmed for an overlapping booking")
+        history.remember(conn, "agency_interpreter_bookings", booking, moment)
         helpers.update_fields(
             conn,
             "agency_interpreter_bookings",
@@ -305,6 +307,7 @@ def resolve_booking(
             final_cost = cost_cents if cost_cents is not None else 0
         elif cost_cents is not None:
             final_cost = cost_cents
+        history.remember(conn, "agency_interpreter_bookings", booking, moment)
         helpers.update_audited(
             conn,
             actor,

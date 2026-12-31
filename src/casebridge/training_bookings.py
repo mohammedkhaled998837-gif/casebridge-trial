@@ -14,7 +14,7 @@ anyone has already attended.
 
 from datetime import date
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, validation
 from .audit_tail import audited
 from .entries import Conn, Record
 from .errors import RuleError, StateError, ValidationError
@@ -25,11 +25,18 @@ BOOKING_STATUSES = ("booked", "waitlisted", "cancelled", "attended", "no_show")
 LIVE_BOOKINGS = ("booked", "waitlisted")
 
 
-def course_detail(conn: Conn, course_id: int) -> Record:
+def course_detail(conn: Conn, course_id: int, *, as_of: date | None = None) -> Record:
     course = helpers.row_dict(helpers.get_row(conn, "training_courses", course_id))
     bookings = helpers.select_rows(
         conn, "course_bookings WHERE course_id = ? ORDER BY booked_on, id", (course_id,)
     )
+    if as_of:
+        history.restore(conn, "training_courses", course, as_of)
+        bookings = [b for b in bookings if b["booked_on"] <= as_of.isoformat()]
+        for booking in bookings:
+            history.restore(conn, "course_bookings", booking, as_of)
+            if booking["decided_on"] and booking["decided_on"] > as_of.isoformat():
+                booking.update(status="booked", decided_on=None)
     for booking in bookings:
         booking["staff_name"] = str(
             helpers.get_row(conn, "staff", int(booking["staff_id"]))["name"]
@@ -133,6 +140,12 @@ def transition_course(
             ).fetchone()[0]
             if attended:
                 raise RuleError("a course with recorded attendance cannot be cancelled")
+            for booking in conn.execute(
+                "SELECT * FROM course_bookings WHERE course_id=?"
+                " AND status IN ('booked','waitlisted')",
+                (course_id,),
+            ).fetchall():
+                history.remember(conn, "course_bookings", booking)
             conn.execute(
                 "UPDATE course_bookings SET status = 'cancelled', cancel_reason = ?,"
                 " decided_on = ?, updated_at = ?"
@@ -151,6 +164,8 @@ def transition_course(
                     f"course {course['code']} still has {unresolved} unresolved booking(s);"
                     " mark attendance or cancel them first"
                 )
+        if to_status != "open" or course["created_at"][:10] < validation.today().isoformat():
+            history.remember(conn, "training_courses", course)
         helpers.update_fields(
             conn, "training_courses", course_id, status=to_status, note=note or str(course["note"])
         )
@@ -222,7 +237,7 @@ def book_course(
         return detail
 
 
-def _promote_waitlist(conn: Conn, actor: str, course_id: int) -> int | None:
+def _promote_waitlist(conn: Conn, actor: str, course_id: int, day: date) -> int | None:
     course = helpers.get_row(conn, "training_courses", course_id)
     taken = conn.execute(
         "SELECT COUNT(*) FROM course_bookings WHERE course_id = ? AND status = 'booked'",
@@ -231,12 +246,13 @@ def _promote_waitlist(conn: Conn, actor: str, course_id: int) -> int | None:
     if int(taken) >= int(course["capacity"]):
         return None
     nxt = conn.execute(
-        "SELECT id FROM course_bookings WHERE course_id = ? AND status = 'waitlisted'"
+        "SELECT * FROM course_bookings WHERE course_id = ? AND status = 'waitlisted'"
         " ORDER BY booked_on, id LIMIT 1",
         (course_id,),
     ).fetchone()
     if nxt is None:
         return None
+    history.remember(conn, "course_bookings", nxt, day)
     helpers.update_fields(conn, "course_bookings", int(nxt["id"]), status="booked")
     helpers.audit(conn, actor, "training.promote", "course_bookings", int(nxt["id"]), "booked")
     return int(nxt["id"])
@@ -252,6 +268,7 @@ def cancel_booking(
         if booking["status"] not in LIVE_BOOKINGS:
             raise StateError(f"booking {booking_id} is {booking['status']}; cannot cancel")
         was_booked = booking["status"] == "booked"
+        history.remember(conn, "course_bookings", booking, day)
         helpers.update_fields(
             conn,
             "course_bookings",
@@ -261,7 +278,9 @@ def cancel_booking(
             decided_on=day.isoformat(),
         )
         helpers.audit(conn, actor, "training.cancel", "course_bookings", booking_id, "")
-        promoted = _promote_waitlist(conn, actor, int(booking["course_id"])) if was_booked else None
+        promoted = (
+            _promote_waitlist(conn, actor, int(booking["course_id"]), day) if was_booked else None
+        )
         detail = course_detail(conn, int(booking["course_id"]))
         detail["promoted_booking_id"] = promoted
         return detail
@@ -283,6 +302,7 @@ def mark_attendance(
             raise RuleError(
                 f"course {course['code']} starts {course['starts_on']}; attendance is not due yet"
             )
+        history.remember(conn, "course_bookings", booking, day)
         helpers.update_fields(
             conn, "course_bookings", booking_id, status=outcome, decided_on=day.isoformat()
         )
@@ -307,7 +327,10 @@ list_courses = listing.detail_lister(
 
 
 def _training_report_body(store: Store, day: date) -> Record:
-    courses = list_courses(store)
+    courses = [
+        course_detail(store.conn, row[0], as_of=day)
+        for row in store.conn.execute("SELECT id FROM training_courses ORDER BY starts_on, code")
+    ]
     entries = helpers.project_all(
         courses,
         "course_id=id code title provider starts_on ends_on status capacity "

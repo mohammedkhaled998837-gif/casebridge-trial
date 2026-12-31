@@ -87,6 +87,12 @@ scores or ranks anyone itself.
 
 ## Staff travel and mileage claims
 
+The mileage rate is the exception to the money input convention.
+`--rate-cents-per-km 45` takes an integer count of minor units. With
+two decimal places the example below pays 40 × 0.45 + 6.00 = 24.00.
+The clinic supplies its own rate. `matter-costs` lists these claims
+under `travel_claims` and adds paid journeys to `total_paid_cents`.
+
 One claim is one journey: purpose, destination, mode, distance and
 the clinic's configured per-kilometre rate, plus other costs
 (fares, parking). The total — distance × rate + other costs — is
@@ -97,7 +103,7 @@ history.
 casebridge --db clinic.db --actor "Ana Ruiz" travel-claim-add \
   --reference TRV-1 --staff-id 1 --purpose "Court duty cover" \
   --travelled-on 2026-12-01 --distance-km 40 --rate-cents-per-km 45 \
-  --other-costs-cents 600
+  --other-costs-cents 6
 casebridge --db clinic.db --actor "Ana Ruiz" travel-claim-submit 1 --on 2026-12-02
 casebridge --db clinic.db --actor "Ana Ruiz" travel-claim-decide 1 \
   --decision approved --approver-staff-id 2 --on 2026-12-05

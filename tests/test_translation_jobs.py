@@ -63,7 +63,8 @@ def test_same_language_and_duplicate_code_refused(clinic):
         _job(clinic)
 
 
-def test_cancel_and_overdue_report(clinic):
+def test_cancel_and_overdue_report(clinic, desk_on):
+    desk_on("2026-12-05")
     store = clinic["store"]
     late = _job(clinic, code="TR-LATE", due_on="2026-12-01")
     other = _job(clinic, code="TR-2", target_language="ur")
@@ -87,3 +88,23 @@ def test_extend_due_only_later(clinic):
     assert extended["due_on"] == "2026-12-20"
     with pytest.raises(ValidationError):
         translation_jobs.extend_due(store, ACTOR, job["id"], due_on="2026-12-15", reason="earlier")
+
+
+def test_translation_cost_enters_on_delivery(clinic, desk_on):
+    store = clinic["store"]
+    desk_on("2026-11-30")
+    job = _job(clinic)
+    before = translation_jobs.translation_report(store)
+    assert before["totals"]["actual_cost_cents"] == 0 and not before["overdue"]
+    desk_on("2026-12-11")
+    assert translation_jobs.translation_report(store)["totals"]["overdue"] == 1
+    translation_jobs.deliver_job(store, ACTOR, job["id"], actual_cost_cents=15000)
+    desk_on("2026-12-12")
+    translation_jobs.check_job(
+        store, ACTOR, job["id"], checked_by_staff_id=clinic["supervisor"]["id"]
+    )
+    assert translation_jobs.translation_report(store, as_of="2026-11-30") == before
+    delivered = translation_jobs.translation_report(store, as_of="2026-12-11")
+    assert delivered["totals"]["actual_cost_cents"] == 15000
+    assert len(delivered["awaiting_check"]) == 1
+    assert not translation_jobs.translation_report(store)["awaiting_check"]

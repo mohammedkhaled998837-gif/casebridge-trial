@@ -313,6 +313,6 @@ def test_transport_interpreters_cli_flow(tmp_path, capsys):
         capsys.readouterr()
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51
     assert health["counts"]["transport_vouchers"] == 1
     assert health["counts"]["waste_collections"] == 1

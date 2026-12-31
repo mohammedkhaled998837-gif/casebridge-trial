@@ -19,7 +19,7 @@ from casebridge.errors import ValidationError
 from tests.conftest import ACTOR
 
 
-def test_future_air_reading_and_calibration_are_refused_by_name(clinic):
+def test_future_air_reading_and_calibration_are_refused_by_name(clinic, uk_limits):
     store = clinic["store"]
     staff = clinic["attorney"]["id"]
     today = date.today()

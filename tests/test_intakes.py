@@ -412,7 +412,7 @@ def test_person_edit_invalidates_screening(clinic):
         intakes.accept_intake(store, ACTOR, intake["id"], title="T", opened_on="2026-01-08")
 
 
-def test_name_edit_rechecks_accepted_open_matter_both_directions(clinic):
+def test_name_edit_rechecks_accepted_open_matter_both_directions(clinic, desk_on):
     """Renaming an accepted client with an open matter rechecks in
     both directions in the same operation: their own intake (now
     named adverse on another accepted intake) and that other intake
@@ -421,6 +421,7 @@ def test_name_edit_rechecks_accepted_open_matter_both_directions(clinic):
     renaming back clears both hits again."""
     from casebridge import attention
 
+    desk_on("2026-01-09")
     store = clinic["store"]
     _amina, amina_intake, _amina_matter = make_matter(
         clinic, name="Amina Client", adverse=["Omar Haddad"]
@@ -573,12 +574,13 @@ def test_accept_invalid_supervisor_or_lead_keeps_pending_warning(clinic):
         assert "adverse_party_is_client" in after["conflict_note"], label
 
 
-def test_add_opponent_after_screening_rechecks_and_alerts_supervisor(clinic):
+def test_add_opponent_after_screening_rechecks_and_alerts_supervisor(clinic, desk_on):
     """Opponent learned after a clear screening: adding them rechecks
     at once, a current-client hit moves the intake to
     conflict_pending, and the attention report alerts a supervisor."""
     from casebridge import attention
 
+    desk_on("2026-01-09")
     store = clinic["store"]
     make_matter(clinic, name="Harbor Properties")
     applicant = make_person(store, name="Late Opponent Applicant")
@@ -597,12 +599,13 @@ def test_add_opponent_after_screening_rechecks_and_alerts_supervisor(clinic):
         intakes.add_adverse_party(store, ACTOR, intake["id"], name="harbor properties")
 
 
-def test_add_opponent_before_screening_and_after_accept_alerts(clinic):
+def test_add_opponent_before_screening_and_after_accept_alerts(clinic, desk_on):
     """Opponent learned after acceptance: recorded on the open matter's
     intake, rechecked, and alerted to a supervisor, never rejected
     into oblivion. A declined intake stays closed to opponents."""
     from casebridge import attention
 
+    desk_on("2026-01-09")
     store = clinic["store"]
     make_matter(clinic, name="Existing Client")
     _person, intake, matter = make_matter(clinic, name="Accepted Applicant")

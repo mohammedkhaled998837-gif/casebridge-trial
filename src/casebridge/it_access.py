@@ -11,7 +11,7 @@ the system record.
 
 from datetime import date, timedelta
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .audit_tail import audited
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -43,6 +43,7 @@ def system_detail(
 ) -> entries.Record:
     system = helpers.fetch_dict(conn, "it_systems", system_id)
     day = as_of or date.today()
+    history.restore(conn, "it_systems", system, day)
     grants = helpers.query_dicts(
         conn,
         "SELECT g.*, s.name AS staff_name, s.active AS staff_active"
@@ -50,6 +51,9 @@ def system_detail(
         " WHERE g.system_id = ? ORDER BY g.status, g.id",
         (system_id,),
     )
+    grants = [g for g in grants if g["granted_on"] <= day.isoformat()]
+    for grant in grants:
+        _present_grant(grant, day)
     system["grants"] = grants
     active = helpers.matching(grants, "status", "active")
     system["active_grants"] = len(active)
@@ -176,6 +180,7 @@ def transition_system(
             )
             if open_reviews:
                 raise RuleError(f"{open_reviews} open access review(s) block retirement")
+        history.remember(conn, "it_systems", system, day)
         conn.execute(
             "UPDATE it_systems SET status = ?,"
             " note = CASE WHEN ? != '' THEN ? ELSE note END, updated_at = ? WHERE id = ?",
@@ -218,6 +223,7 @@ def renew_licence(
             raise RuleError(
                 f"{active} active grants exceed the proposed {licence_seats} licence seats"
             )
+        history.remember(conn, "it_systems", system)
         conn.execute(
             "UPDATE it_systems SET licence_renewal_on = ?,"
             " licence_seats = COALESCE(?, licence_seats),"
@@ -247,9 +253,15 @@ list_systems = listing.detail_lister(
 )
 
 
+def _present_grant(grant: entries.Record, day: date) -> None:
+    if grant["revoked_on"] and grant["revoked_on"] > day.isoformat():
+        grant.update(status="active", revoked_on=None, revoke_reason="")
+
+
 def grant_detail(conn: entries.Conn, grant_id: int, *, as_of: date | None = None) -> entries.Record:
     grant = helpers.fetch_dict(conn, "system_access_grants", grant_id)
     day = as_of or date.today()
+    _present_grant(grant, day)
     system = helpers.get_row(conn, "it_systems", int(grant["system_id"]))
     staff = helpers.get_row(conn, "staff", int(grant["staff_id"]))
     grant["system_name"] = str(system["name"])

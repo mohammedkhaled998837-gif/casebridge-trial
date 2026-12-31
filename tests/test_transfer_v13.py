@@ -90,7 +90,7 @@ def test_v13_round_trip(clinic, tmp_path):
         due_on="2026-04-09",
     )
     bundle = transfer.export_bundle(store)
-    assert bundle["schema_version"] == 50
+    assert bundle["schema_version"] == 51
     fresh = Store(tmp_path / "fresh.db")
     try:
         counts = transfer.import_bundle(fresh, ACTOR, bundle)["counts"]

@@ -21,7 +21,7 @@ def test_v7_round_trip(clinic, tmp_path):
     )
     digital.book_attendee(store, ACTOR, session_id=session["id"], display_name="Walk-in")
     bundle = transfer.export_bundle(store)
-    assert bundle["schema_version"] == 50
+    assert bundle["schema_version"] == 51
     fresh = Store(tmp_path / "fresh.db")
     try:
         counts = transfer.import_bundle(fresh, ACTOR, bundle)["counts"]

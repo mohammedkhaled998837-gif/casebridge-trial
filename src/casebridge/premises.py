@@ -8,7 +8,7 @@ overdue work surfaces in the facilities report.
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .audit_tail import audit_row
 from .errors import RuleError, StateError
 from .store import Store
@@ -91,6 +91,7 @@ def deactivate_premises(store: Store, actor: str, premises_id: int) -> entries.R
         )
         if open_jobs:
             raise StateError(f"premises {premises_id} has {open_jobs} open maintenance job(s)")
+        history.remember(conn, "premises", premises)
         helpers.update_fields(conn, "premises", premises_id, active=0)
         return audit_row(conn, actor, "premises.deactivate", "premises", premises_id)
 
@@ -157,6 +158,7 @@ def complete_check(
         check = helpers.get_row(conn, "premises_checks", check_id)
         if check["done_on"] is not None:
             raise StateError(f"check {check_id} is already completed")
+        history.remember(conn, "premises_checks", check, done)
         conn.execute(
             "UPDATE premises_checks SET done_on = ?, result = ?, next_due_on = ?,"
             " cost_cents = ?, note = COALESCE(?, note), updated_at = ? WHERE id = ?",
@@ -259,6 +261,7 @@ def transition_job(
             if actual_cents is not None
             else job["actual_cents"]
         )
+        history.remember(conn, "maintenance_jobs", job, when)
         helpers.update_fields(
             conn,
             "maintenance_jobs",
@@ -278,30 +281,47 @@ def transition_job(
 def _facilities_report_body(
     store: Store, when: date, checks_within_days: int = 30, leases_within_days: int = 180
 ) -> entries.Record:
-    premises = list_premises(store)
-    overdue_checks = helpers.query_dicts(
+    premises = list_premises(store, include_inactive=True)
+    for site in premises:
+        history.restore(store.conn, "premises", site, when)
+    premises = [site for site in premises if site["active"]]
+    active = {site["id"] for site in premises}
+    end = when.isoformat()
+    checks = helpers.query_dicts(
         store.conn,
         "SELECT c.*, p.name AS premises_name FROM premises_checks c"
         " JOIN premises p ON p.id = c.premises_id"
-        " WHERE c.done_on IS NULL AND c.due_on < ? AND p.active = 1 ORDER BY c.due_on",
-        (when.isoformat(),),
+        " WHERE (c.done_on IS NULL OR c.done_on > ?) AND c.due_on <= date(?, ?)"
+        " AND NOT EXISTS (SELECT 1 FROM premises_checks earlier "
+        " WHERE earlier.premises_id=c.premises_id AND earlier.kind=c.kind "
+        " AND earlier.next_due_on=c.due_on AND earlier.done_on > ?)"
+        " ORDER BY c.due_on",
+        (end, end, f"+{int(checks_within_days)} days", end),
     )
-    due_soon_checks = helpers.query_dicts(
-        store.conn,
-        "SELECT c.*, p.name AS premises_name FROM premises_checks c"
-        " JOIN premises p ON p.id = c.premises_id"
-        " WHERE c.done_on IS NULL AND c.due_on >= ? AND c.due_on <= date(?, ?)"
-        " AND p.active = 1 ORDER BY c.due_on",
-        (when.isoformat(), when.isoformat(), f"+{int(checks_within_days)} days"),
-    )
-    open_jobs = helpers.query_dicts(
+    overdue_checks: list[entries.Record] = []
+    due_soon_checks: list[entries.Record] = []
+    for check in checks:
+        if check["premises_id"] not in active:
+            continue
+        history.restore(store.conn, "premises_checks", check, when)
+        if check["done_on"]:
+            check.update(done_on=None, result=None, cost_cents=0, next_due_on=None)
+        (overdue_checks if check["due_on"] < end else due_soon_checks).append(check)
+    jobs = helpers.query_dicts(
         store.conn,
         "SELECT j.*, p.name AS premises_name FROM maintenance_jobs j"
-        " JOIN premises p ON p.id = j.premises_id"
-        " WHERE j.status IN ('reported', 'scheduled') AND p.active = 1"
+        " JOIN premises p ON p.id = j.premises_id WHERE j.reported_on <= ?"
         " ORDER BY CASE j.priority WHEN 'urgent' THEN 0 WHEN 'routine' THEN 1 ELSE 2 END,"
         " j.due_on",
+        (end,),
     )
+    open_jobs = []
+    for job in jobs:
+        history.restore(store.conn, "maintenance_jobs", job, when)
+        if job["completed_on"] and job["completed_on"] > end:
+            job.update(status="reported", completed_on=None, actual_cents=None)
+        if job["premises_id"] in active and job["status"] in ("reported", "scheduled"):
+            open_jobs.append(job)
     leases_ending = [
         p
         for p in premises

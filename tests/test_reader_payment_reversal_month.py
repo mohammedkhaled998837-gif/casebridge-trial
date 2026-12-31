@@ -86,3 +86,6 @@ def test_reversal_does_not_rewrite_payment_month(clinic):
     repaid = disbursements.pay_disbursement(store, ACTOR, item["id"], on="2026-12-20")
     assert repaid["status"] == "paid"
     assert repaid["payment_reversed_on"] is None
+    disbursements.pay_expense_claim(store, ACTOR, claim["id"], on="2026-12-21")
+    for day, expected in (("2026-11-30", november), ("2026-12-10", december)):
+        assert disbursements.disbursements_report(store, as_of=day)["totals"] == expected

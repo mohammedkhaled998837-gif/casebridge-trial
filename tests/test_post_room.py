@@ -81,3 +81,21 @@ def test_cancel_only_prepared_and_duplicate_code(clinic):
     assert cancelled["status"] == "cancelled"
     report = post_room.post_report(store)
     assert report["totals"]["postage_cents"] == 0
+
+
+def test_postage_and_credits_keep_their_month(clinic, desk_on):
+    store, staff = clinic["store"], clinic["attorney"]["id"]
+    desk_on("2026-11-30")
+    post_room.top_up_franking(store, ACTOR, topped_up_by_staff_id=staff, amount_cents=200)
+    dispatch = _dispatch(clinic, service="franked")
+    before = post_room.post_report(store)
+    assert not before["delivery_overdue"] and before["franking_balance_cents"] == 200
+    desk_on("2026-12-02")
+    post_room.send_dispatch(store, ACTOR, dispatch["id"], sent_by_staff_id=staff)
+    desk_on("2026-12-11")
+    post_room.top_up_franking(store, ACTOR, topped_up_by_staff_id=staff, amount_cents=100)
+    post_room.record_outcome(store, ACTOR, dispatch["id"], outcome="returned", reason="Undelivered")
+    assert post_room.post_report(store, as_of="2026-11-30") == before
+    pending = post_room.post_report(store, as_of="2026-12-10")
+    assert pending["franking_balance_cents"] == 50 and len(pending["delivery_overdue"]) == 1
+    assert post_room.post_report(store)["franking_balance_cents"] == 150

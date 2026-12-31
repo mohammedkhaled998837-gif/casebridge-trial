@@ -1,6 +1,6 @@
 """Clinic programmes: the units grants and volunteer hours attach to."""
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
@@ -116,6 +116,7 @@ def deactivate_programme(store: Store, actor: str, programme_id: int) -> entries
             raise RuleError(
                 f"programme {programme_id} has {open_grants} open grant(s); close them first"
             )
+        history.remember(conn, "programmes", programme)
         helpers.update_fields(conn, "programmes", programme_id, "active", (0,))
         helpers.audit(conn, actor, "programme.deactivate", "programmes", programme_id)
         return programme_detail(conn, programme_id)
@@ -146,6 +147,7 @@ def update_programme(
             if description is not None
             else programme["description"]
         )
+        history.remember(conn, "programmes", programme)
         helpers.update_fields(
             conn, "programmes", programme_id, "issue_area description", (new_issue, new_description)
         )

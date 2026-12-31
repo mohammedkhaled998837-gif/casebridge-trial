@@ -197,3 +197,24 @@ def make_matter(clinic, name="Sam Lee", issue="housing", adverse=(), **person_kw
         lead_staff_id=clinic["attorney"]["id"],
     )
     return person, intake, matter
+
+
+@pytest.fixture
+def uk_limits():
+    """Choose the sourced UK rules explicitly in national boundary tests."""
+    from casebridge import national
+
+    with national.use(settings.UNITED_KINGDOM):
+        yield
+
+
+@pytest.fixture
+def desk_on(monkeypatch):
+    def move(day):
+        monkeypatch.setattr(desk_day, "DESK_DAY", desk_day._RealDate.fromisoformat(day))
+        monkeypatch.setattr(
+            desk_day, "_DESK_START", desk_day._RealDatetime.fromisoformat(day + "T09:00:00")
+        )
+        desk_day.reset_clock()
+
+    return move

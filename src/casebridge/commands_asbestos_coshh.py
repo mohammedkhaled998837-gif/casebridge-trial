@@ -39,6 +39,7 @@ COMMANDS = groups(
         gift-aid-claim-create: batch unclaimed declared donations for a period
         gift-aid-claim-submit: submit a draft claim
         gift-aid-claim-payment=record_payment: record a reclaim payment
+        gift-aid-claim-return=record_return: record reclaim given back or taken off after a refund
         gift-aid-claim-reject: reject a claim, releasing its donations
         gift-aid-claim-cancel: cancel a draft claim, releasing its donations
         gift-aid-claim-list: list claims

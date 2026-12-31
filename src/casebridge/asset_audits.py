@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .assets import list_assets
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -20,6 +20,15 @@ def _audit_flags(conn: entries.Conn, record: entries.Record, day: date, audit_id
             (audit_id,),
         ).fetchall()
     )
+    history.restore(conn, "asset_audits", record, day)
+    if record["completed_on"] and record["completed_on"] > day.isoformat():
+        record.update(status="open", completed_on=None)
+    for item in items:
+        if item["checked_on"] and item["checked_on"] > day.isoformat():
+            item.update(result="pending", checked_on=None, note="")
+        status = {"id": item["asset_id"], "status": item["asset_status"]}
+        history.restore(conn, "assets", status, day)
+        item["asset_status"] = status["status"]
     record["items"] = items
     record["item_count"] = len(items)
     record["checked_count"] = helpers.count(items, "result!=pending")
@@ -112,7 +121,8 @@ def resolve_audit(
     if status == "cancelled" and not note:
         raise ValidationError("cancelling a stocktake needs a note")
     with store.write() as conn:
-        helpers.fetch_status(conn, "asset_audits", audit_id, "open", "asset audit")
+        record = helpers.fetch_status(conn, "asset_audits", audit_id, "open", "asset audit")
+        history.remember(conn, "asset_audits", record, day)
         if status == "completed":
             pending = helpers.row_count(
                 conn, "asset_audit_items WHERE audit_id = ? AND result = 'pending'", (audit_id,)

@@ -8,7 +8,7 @@ renewing supersedes the old policy instead of overlapping silently.
 
 from datetime import date, timedelta
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, validation
 from .entries import Conn, OptText, Record
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -24,7 +24,7 @@ OPEN_CLAIM_STATUSES = ("reported", "under_review", "approved")
 EXPECTED_COVER = ("professional_indemnity", "public_liability", "employers_liability")
 
 
-def _present_claim_as_of(claim: Record, day: date) -> Record:
+def _present_claim_as_of(conn: Conn, claim: Record, day: date) -> Record:
     """Present a claim as it stood on ``day``.
 
     A settlement dated after the day had not happened yet then: its
@@ -32,6 +32,7 @@ def _present_claim_as_of(claim: Record, day: date) -> Record:
     still open then, so a later settlement cannot rewrite an
     earlier month's claimed/settled money.
     """
+    history.restore(conn, "insurance_claims", claim, day)
     settled_on = claim.get("settled_on")
     if settled_on and date.fromisoformat(str(settled_on)) > day:
         claim["amount_settled_cents"] = None
@@ -45,6 +46,7 @@ def _present_claim_as_of(claim: Record, day: date) -> Record:
 def policy_detail(conn: Conn, policy_id: int, *, as_of: date | None = None) -> Record:
     policy = helpers.row_dict(helpers.get_row(conn, "insurance_policies", policy_id))
     day = as_of or date.today()
+    history.restore(conn, "insurance_policies", policy, day)
     ends = date.fromisoformat(str(policy["ends_on"]))
     policy["days_to_expiry"] = (ends - day).days
     policy["expired_but_active"] = policy["status"] == "active" and ends < day
@@ -53,7 +55,7 @@ def policy_detail(conn: Conn, policy_id: int, *, as_of: date | None = None) -> R
         policy["status"] == "active" and day <= ends <= day + timedelta(days=notice)
     )
     claims = [
-        _present_claim_as_of(claim, day)
+        _present_claim_as_of(conn, claim, day)
         for claim in helpers.select_rows(
             conn, "insurance_claims WHERE policy_id = ? ORDER BY reported_on, id", (policy_id,)
         )
@@ -215,6 +217,8 @@ def transition_policy(
                         f"active policy {int(row[0])} already covers {policy['cover_type']}"
                         " in that period"
                     )
+                old = helpers.get_row(conn, "insurance_policies", int(row[0]))
+                history.remember(conn, "insurance_policies", old, day)
                 helpers.update_fields(conn, "insurance_policies", int(row[0]), status="superseded")
         if to_status == "lapsed" and day <= date.fromisoformat(str(policy["ends_on"])) and not note:
             raise RuleError("a policy lapses after its end date; add a note to lapse it early")
@@ -227,6 +231,7 @@ def transition_policy(
             )
             if open_claims:
                 raise RuleError(f"{open_claims} open claim(s) block cancelling this policy")
+        history.remember(conn, "insurance_policies", policy, day)
         conn.execute(
             "UPDATE insurance_policies SET status = ?,"
             " note = CASE WHEN ? != '' THEN ? ELSE note END, updated_at = ? WHERE id = ?",
@@ -256,7 +261,7 @@ def claim_detail(conn: Conn, claim_id: int, *, as_of: date | None = None) -> Rec
     policy = helpers.get_row(conn, "insurance_policies", int(claim["policy_id"]))
     claim["cover_type"] = str(policy["cover_type"])
     claim["below_excess"] = int(claim["amount_claimed_cents"]) <= int(policy["excess_cents"])
-    _present_claim_as_of(claim, day)
+    _present_claim_as_of(conn, claim, day)
     claim["age_days"] = (day - date.fromisoformat(str(claim["reported_on"]))).days
     claim["stale"] = bool(claim["open"] and claim["age_days"] > 30)
     return claim
@@ -373,6 +378,7 @@ def transition_claim(
             coverage = int(policy["coverage_cents"])
             if coverage and amount_settled_cents > coverage:
                 raise RuleError("settled amount exceeds the policy coverage limit")
+        history.remember(conn, "insurance_claims", claim, day)
         helpers.update_fields(
             conn,
             "insurance_claims",

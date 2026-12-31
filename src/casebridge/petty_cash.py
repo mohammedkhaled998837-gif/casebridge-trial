@@ -16,6 +16,7 @@ from datetime import date, timedelta
 
 from . import entries, helpers, listing, validation
 from .audit_tail import audited
+from .corrections import correct_transaction as correct_transaction, manual_link
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
@@ -37,7 +38,7 @@ def _balance(conn: entries.Conn, float_id: int, as_of: date | None = None) -> in
         " WHERE float_id = ?"
         " AND (status = 'recorded'"
         " OR (status = 'void' AND voided_on IS NOT NULL AND ? IS NOT NULL AND voided_on > ?))"
-        " AND (? IS NULL OR occurred_on <= ?)",
+        " AND (? IS NULL OR COALESCE(posted_on, occurred_on) <= ?)",
         (float_id, day, day, day, day),
     ).fetchone()
     return int(row[0])
@@ -56,7 +57,7 @@ def _check_timeline(
     checked with the shift applied.
     """
     rows = conn.execute(
-        "SELECT occurred_on AS day FROM petty_transactions WHERE float_id = ?"
+        "SELECT COALESCE(posted_on, occurred_on) FROM petty_transactions WHERE float_id = ?"
         " UNION SELECT voided_on FROM petty_transactions"
         " WHERE float_id = ? AND voided_on IS NOT NULL",
         (float_id, float_id),
@@ -84,15 +85,23 @@ def _float_flags(conn: entries.Conn, petty: entries.Record, day: date, float_id:
         petty["premises_name"] = helpers.row_name(conn, "premises", petty["premises_id"])
     else:
         petty["premises_name"] = None
+    end = day.isoformat()
+    if petty["closed_on"] and petty["closed_on"] > end:
+        petty.update(status="active", closed_on=None)
     petty["balance_cents"] = _balance(conn, float_id, as_of=day)
     transactions = helpers.child_rows(conn, "petty_transactions|float_id|occurred_on, id", float_id)
+    transactions = [t for t in transactions if (t["posted_on"] or t["occurred_on"]) <= end]
     for txn in transactions:
         if txn["status"] == "void" and txn["voided_on"] and str(txn["voided_on"]) > day.isoformat():
-            txn["status"] = "recorded"
+            txn.update(status="recorded", voided_on=None, void_reason="")
     petty.update(transactions=transactions, transaction_count=len(transactions))
     reconciliations = helpers.child_rows(
         conn, "petty_reconciliations|float_id|counted_on, id", float_id
     )
+    reconciliations = [r for r in reconciliations if r["counted_on"] <= end]
+    for rec in reconciliations:
+        if rec["resolved_on"] and rec["resolved_on"] > end:
+            rec.update(status="variance", resolution_note="", resolved_on=None)
     petty.update(
         reconciliations=reconciliations,
         unresolved_variances=helpers.status_count(reconciliations, "variance"),
@@ -216,6 +225,10 @@ def record_transaction(
         petty = helpers.get_row(conn, "petty_floats", float_id)
         if petty["status"] != "active":
             raise StateError(f"float {float_id} is closed")
+        link = manual_link(
+            conn, float_id, day, category, description, kind=kind, receipt_ref=receipt_ref
+        )
+        day_posted = validation.today() if link else day
         if staff_id is not None:
             helpers.active_staff(conn, staff_id)
         balance = _balance(conn, float_id)
@@ -231,25 +244,24 @@ def record_transaction(
         _check_timeline(
             conn,
             float_id,
-            day,
+            day_posted,
             -amount_cents if kind == "spend" else amount_cents,
             helpers.row_int(petty, "limit_cents") if kind == "top_up" else None,
         )
         txn_id = helpers.insert_fields(
             conn,
             "petty_transactions",
-            "float_id kind category amount_cents occurred_on staff_id description receipt_ref note",
-            (
-                float_id,
-                kind,
-                category,
-                amount_cents,
-                day.isoformat(),
-                staff_id,
-                description,
-                receipt_ref,
-                note,
-            ),
+            float_id=float_id,
+            kind=kind,
+            category=category,
+            amount_cents=amount_cents,
+            occurred_on=day,
+            staff_id=staff_id,
+            description=description,
+            receipt_ref=receipt_ref,
+            note=note,
+            posted_on=day_posted if link else None,
+            corrects_id=link,
         )
         # Description can name a client: audit carries kind and amount only.
         helpers.audit(
@@ -270,7 +282,9 @@ def void_transaction(
         txn = helpers.get_row(conn, "petty_transactions", transaction_id)
         if txn["status"] != "recorded":
             raise StateError(f"transaction {transaction_id} is already void")
-        validation.require_order(day, txn["occurred_on"], "voided_on cannot be before occurred_on")
+        validation.require_order(
+            day, txn["posted_on"] or txn["occurred_on"], "voided_on cannot be before occurred_on"
+        )
         petty = helpers.get_row(conn, "petty_floats", helpers.row_int(txn, "float_id"))
         if petty["status"] != "active":
             raise StateError(f"float {txn['float_id']} is closed")
@@ -361,6 +375,9 @@ def resolve_variance(
     day = validation.require_not_future(validation.optional_date(on, "on") or date.today(), "on")
     with store.write() as conn:
         rec = helpers.get_row(conn, "petty_reconciliations", reconciliation_id)
+        validation.require_order(
+            day, rec["counted_on"], "petty-variance-resolve needs a day on or after the count"
+        )
         if rec["status"] != "variance":
             raise StateError(f"reconciliation {reconciliation_id} has no open variance")
         helpers.update_fields(
@@ -407,20 +424,26 @@ def petty_report(
             reconcile_stale_days, "reconcile_stale_days", minimum=0, maximum=3650
         )
     since = (day - timedelta(days=days - 1)).isoformat()
-    floats = list_floats(store, as_of=day)
+    floats = [f for f in list_floats(store, as_of=day) if f["opened_on"] <= day.isoformat()]
     rows = []
     for petty in floats:
-        recent = [
-            t
-            for t in petty["transactions"]
-            if t["status"] == "recorded" and since <= str(t["occurred_on"]) <= day.isoformat()
-        ]
-        spend = [t for t in recent if t["kind"] == "spend"]
+        spend = [t for t in petty["transactions"] if t["kind"] == "spend"]
         by_category: entries.Counts = {}
+        missing = 0
         for txn in spend:
-            by_category[str(txn["category"])] = by_category.get(str(txn["category"]), 0) + int(
-                txn["amount_cents"]
-            )
+            posted = txn["posted_on"] or txn["occurred_on"]
+            if txn["status"] == "void" and not txn["voided_on"]:
+                continue
+            # A reversal in this window offsets its original spend,
+            # even if that spend was in a previous window.
+            sign = int(posted >= since) - int((txn["voided_on"] or "") >= since)
+            category = str(txn["category"])
+            if sign:
+                by_category[category] = by_category.get(category, 0) + sign * int(
+                    txn["amount_cents"]
+                )
+            if txn["status"] == "recorded" and posted >= since and not txn["receipt_ref"]:
+                missing += 1
         rows.append(
             {
                 "float_id": petty["id"],
@@ -429,9 +452,9 @@ def petty_report(
                 "custodian_name": petty["custodian_name"],
                 "balance_cents": petty["balance_cents"],
                 "limit_cents": petty["limit_cents"],
-                "spend_in_window_cents": sum(helpers.row_int(t, "amount_cents") for t in spend),
+                "spend_in_window_cents": sum(by_category.values()),
                 "spend_by_category": by_category,
-                "spends_without_receipt": sum(1 for t in spend if not t["receipt_ref"]),
+                "spends_without_receipt": missing,
                 "unresolved_variances": petty["unresolved_variances"],
                 "last_reconciled_on": petty["last_reconciled_on"],
                 "days_since_reconciled": petty["days_since_reconciled"],

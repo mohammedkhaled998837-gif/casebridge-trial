@@ -15,7 +15,7 @@ def out(capsys):
     return json.loads(capsys.readouterr().out)
 
 
-def test_asbestos_coshh_cli_flow(tmp_path, capsys):
+def test_asbestos_coshh_cli_flow(tmp_path, capsys, desk_on):
     db = tmp_path / "clinic.db"
     assert run(db, "init") == 0
     capsys.readouterr()
@@ -161,6 +161,7 @@ def test_asbestos_coshh_cli_flow(tmp_path, capsys):
         == 0
     )
     capsys.readouterr()
+    desk_on("2026-01-31")
     assert (
         run(
             db,
@@ -176,6 +177,7 @@ def test_asbestos_coshh_cli_flow(tmp_path, capsys):
     )
     claim = out(capsys)
     assert claim["reclaim_total_cents"] == 2500
+    desk_on("2026-04-30")
     assert run(db, "gift-aid-claim-submit", str(claim["id"]), "--submitted-on", "2026-02-01") == 0
     capsys.readouterr()
     assert (
@@ -197,6 +199,6 @@ def test_asbestos_coshh_cli_flow(tmp_path, capsys):
     # Health carries asbestos coshh counts and schema 25.
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51
     assert health["gift_aid_awaiting_payment"] == 0
     assert health["lost_property_stored"] == 0

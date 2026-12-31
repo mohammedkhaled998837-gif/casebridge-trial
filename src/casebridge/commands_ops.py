@@ -4,7 +4,7 @@ Parser arguments and dispatch derive from the domain function
 signatures via command_spec; only signature-external facts are
 declared here."""
 
-from . import attention, feedback, funding, retention, settings, volunteers
+from . import attention, feedback, funding, national, retention, settings, volunteers
 from .command_spec import ExtraArg, groups, override
 
 # fmt: off
@@ -47,6 +47,7 @@ COMMANDS = groups(
         grant-budget=set_budget_line: set a grant budget category allocation
         grant-virement=vire_budget: move budget allocation between categories
         grant-expense=add_expense: record an expense against a grant
+        grant-expense-correct=correct_expense: replace an amount today, retaining the purchase day
         grant-expense-void: void an expense (kept for audit)
         grant-expenses=list_expenses: list grant expenses
         grant-payment-schedule: schedule a funder instalment | defaults reference=;note=
@@ -103,7 +104,7 @@ COMMANDS = groups(
             custom=lambda store, actor, args: attention.attention_report(
                 store, as_of=args.as_of,
                 choices=settings.load_user_choices(args.choices_file),
-                country=settings.country_settings(getattr(args, "country", "")),
+                country=national.selected(),
             ),
         )),
 )

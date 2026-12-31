@@ -12,7 +12,7 @@ than a misleading zero. Notes never export as a CSV register.
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .audit_tail import audited
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -25,6 +25,12 @@ OPEN_STATUSES = ("requested", "in_progress")
 def job_detail(conn: entries.Conn, job_id: int, *, as_of: date | None = None) -> entries.Record:
     day = as_of or date.today()
     job = helpers.row_dict(helpers.get_row(conn, "translation_jobs", job_id))
+    if not job["delivered_on"] or job["delivered_on"] > day.isoformat():
+        history.restore(conn, "translation_jobs", job, day)
+    if job["delivered_on"] and job["delivered_on"] > day.isoformat():
+        job.update(status="requested", delivered_on=None, checked_on=None, actual_cost_cents=0)
+    elif job["checked_on"] and job["checked_on"] > day.isoformat():
+        job.update(status="delivered", checked_on=None)
     job["overdue"] = bool(job["status"] in OPEN_STATUSES and str(job["due_on"]) < day.isoformat())
     job["awaiting_check"] = job["status"] == "delivered"
     words = int(job["word_count"])
@@ -105,6 +111,7 @@ def start_job(store: Store, actor: str, job_id: int, *, note: str = "") -> entri
         job = helpers.get_row(conn, "translation_jobs", job_id)
         if job["status"] != "requested":
             raise StateError(f"translation job {job_id} is {job['status']}")
+        history.remember(conn, "translation_jobs", job)
         helpers.update_fields(
             conn,
             "translation_jobs",
@@ -135,6 +142,7 @@ def deliver_job(
         job = helpers.get_row(conn, "translation_jobs", job_id)
         if job["status"] not in OPEN_STATUSES:
             raise StateError(f"translation job {job_id} is {job['status']}")
+        history.remember(conn, "translation_jobs", job, day)
         helpers.update_fields(
             conn,
             "translation_jobs",
@@ -172,6 +180,7 @@ def check_job(
             raise RuleError("the checker cannot be the staff member who requested the job")
         if job["delivered_on"] and day.isoformat() < str(job["delivered_on"]):
             raise ValidationError("checked_on cannot be before delivered_on")
+        history.remember(conn, "translation_jobs", job, day)
         helpers.update_fields(
             conn,
             "translation_jobs",
@@ -193,6 +202,7 @@ def cancel_job(
         job = helpers.get_row(conn, "translation_jobs", job_id)
         if job["status"] not in OPEN_STATUSES:
             raise StateError(f"translation job {job_id} is {job['status']}")
+        history.remember(conn, "translation_jobs", job, day)
         helpers.update_fields(
             conn, "translation_jobs", job_id, "status cancel_reason", ("cancelled", reason)
         )
@@ -262,6 +272,7 @@ def extend_due(
             raise StateError(f"translation job {job_id} is {job['status']}")
         if due.isoformat() <= str(job["due_on"]):
             raise ValidationError("new due_on must be after the current due date")
+        history.remember(conn, "translation_jobs", job)
         helpers.update_fields(
             conn, "translation_jobs", job_id, "due_on note", (due.isoformat(), reason)
         )

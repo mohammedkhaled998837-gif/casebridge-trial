@@ -36,13 +36,13 @@ country is added with its own verified source.
 | CO2 action level in an occupied room | consistently above 1500 ppm means poor ventilation; about 1000 ppm ≈ 10 l/s/person | [HSE using CO2 monitors](https://www.Hse.Gov.UK/ventilation/using-co2-monitors.htm) |
 | Oil bund capacity (England) | holds 110% of the tank's capacity | [GOV.UK storing oil](https://www.gov.uk/oil-storage-regulations-and-safety/print) |
 
-The code constants these replace in spirit — `rota.MIN_REST_MINUTES`
-(11h), `water_safety.HOT_MINIMUM_TENTHS`/`COLD_MAXIMUM_TENTHS`
-(50.0°C/20.0°C), `air_quality` CO2 bands (800/1000/1500 ppm),
-`fuel_tanks.BUND_RULE_PCT` (110) — agree with the sources above for
-the United Kingdom. Wiring them to read the named country setting,
-instead of bare constants, is the merger's step; until then treat
-them as United Kingdom values, not universal ones.
+Without a matching country, the clinic can still run health checks,
+the morning list and individual reports. The output names each skipped
+national limit in `omitted_limits`. Readings, maintenance deadlines,
+overlapping shifts and the clinic's own minimum flushing time still
+count. No temperature verdict or CO2 band is inferred from another
+country's rules. Provide the site's storage threshold explicitly when
+registering a heater. A currency code never selects national limits.
 
 ## User choices (no source — the clinic decides, program must not invent)
 
@@ -80,7 +80,7 @@ to the named-country table above with that source linked.
 `src/casebridge/import_files.py` is the reusable half: header
 mismatch stops the file before any row; a missing cell, an empty
 required cell, extra cells and an exact duplicate row are each
-reported with line (and cell) in Arabic and English; good rows are
+reported with line (and cell) in English; good rows are
 returned once. Date cells use `parse_day_cell`, which refuses
 `05/01/2026` with the ISO example instead of guessing.
 
@@ -121,14 +121,10 @@ session is the clinic's own `max_session_hours` on every
 (`max_visit_hours`) is required on every visit and rota series.
 None is invented.
 
-### named-country sourced (UK) — 4 constants
+### named-country sourced (UK) — 0 constants
 
-| Constant | Value | Class |
-|---|---|---|
-| `fuel_tanks.BUND_RULE_PCT` | `110` | named-country sourced (UK) |
-| `rota.MIN_REST_MINUTES` | `11 * 60` | named-country sourced (UK) |
-| `water_safety.HOT_MINIMUM_TENTHS` | `500` | named-country sourced (UK) |
-| `water_safety.COLD_MAXIMUM_TENTHS` | `200` | named-country sourced (UK) |
+The rota, water outlet and fuel tank checks read the selected country
+settings directly. The table above lists the limits and their sources.
 
 ### user-choice (no source) — 0 constants
 
@@ -186,19 +182,19 @@ the shape, replace every number with your clinic's own.
 }
 ```
 
-| Field | Meaning (Arabic / English) | Your number comes from |
+| Field | Meaning | Your number comes from |
 |---|---|---|
-| `eligibility_base_cents` | حد الدخل الأساسي لشخص واحد، بالسنتات / base income limit for one person, in cents | clinic's published screening policy |
-| `eligibility_per_person_cents` | المبلغ المضاف لكل فرد إضافي، بالسنتات / amount per extra household member, in cents | clinic's published screening policy |
-| `eligibility_borderline_percent` | نسبة الحدّي فوق الحد، 100 = لا نطاق / borderline percent, 100 = no band | clinic's published screening policy |
-| `staff_capacity` | أقصى ملفات مفتوحة لعضو فريق / maximum open matters per staff member | clinic's staffing policy |
-| `receipt_threshold_cents` | مبلغ يحتاج إيصالًا من عنده، بالسنتات / receipt required at or above, in cents | clinic's finance policy |
-| `supervisor_threshold_cents` | مبلغ يحتاج موافقة مشرف من عنده، بالسنتات / supervisor approval at or above, in cents | clinic's finance policy |
-| `small_cell_threshold` | أصغر عدد يُعرض دون حجب / smallest report count shown unsuppressed | clinic's reporting/privacy policy |
-| `attention_within_days` | أيام ظهور الموعد في تقرير الانتباه / days ahead in the attention report | clinic's diary/review routine |
+| `eligibility_base_cents` | base income limit for one person, in cents | clinic's published screening policy |
+| `eligibility_per_person_cents` | amount per extra household member, in cents | clinic's published screening policy |
+| `eligibility_borderline_percent` | borderline percent, 100 = no band | clinic's published screening policy |
+| `staff_capacity` | maximum open matters per staff member | clinic's staffing policy |
+| `receipt_threshold_cents` | receipt required at or above, in cents | clinic's finance policy |
+| `supervisor_threshold_cents` | supervisor approval at or above, in cents | clinic's finance policy |
+| `small_cell_threshold` | smallest report count shown unsuppressed | clinic's reporting/privacy policy |
+| `attention_within_days` | days ahead in the attention report | clinic's diary/review routine |
 
 `settings.missing_choices_message(data)` lists any missing field
-in Arabic and English with its shape example and where the
+in English with its shape example and where the
 clinic's number comes from, for the merger to wire into the CLI;
 `load_user_choices` already appends it to its missing-field error.
 

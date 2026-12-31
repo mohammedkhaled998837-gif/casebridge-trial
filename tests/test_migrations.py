@@ -31,7 +31,7 @@ def test_v1_database_upgrades_to_current_schema(tmp_path):
     store = Store(path)
     try:
         version = store.conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == SCHEMA_VERSION == 50
+        assert version == SCHEMA_VERSION == 51
         tables = {
             row[0]
             for row in store.conn.execute(

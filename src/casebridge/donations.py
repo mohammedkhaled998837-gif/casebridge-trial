@@ -10,8 +10,9 @@ out of CSV register exports and out of the aggregate report.
 
 from datetime import date, timedelta
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .errors import RuleError, StateError, ValidationError
+from .retention import add_months
 from .store import Store
 
 APPEAL_STATUSES = ("draft", "active", "closed", "cancelled")
@@ -38,15 +39,22 @@ def received_donations_as_of(
     """
     if column not in ("appeal_id", "pledge_id"):
         raise ValidationError(f"invalid donation column: {column!r}")
-    tail = (
-        f"donations WHERE {column} = ? AND received_on <= ?"
-        " AND (status = 'received'"
-        " OR (status = 'refunded' AND refunded_on IS NOT NULL AND refunded_on > ?))"
-    )
-    params = (row_id, day.isoformat(), day.isoformat())
-    return (
-        helpers.sum_rows(conn, "amount_cents", tail, params),
-        helpers.row_count(conn, tail, params),
+    rows = conn.execute(
+        f"SELECT id, status, amount_cents, refunded_on FROM donations WHERE {column} = ? "
+        "AND received_on <= ?",
+        (row_id, day.isoformat()),
+    ).fetchall()
+    amounts = [int(row["amount_cents"]) for row in rows if received_by(conn, row, day)]
+    return sum(amounts), len(amounts)
+
+
+def received_by(conn: entries.Conn, row: entries.Row, day: date) -> bool:
+    donation = helpers.row_dict(row)
+    history.restore(conn, "donations", donation, day)
+    return donation["status"] == "received" or bool(
+        donation["status"] == "refunded"
+        and donation["refunded_on"]
+        and donation["refunded_on"] > day.isoformat()
     )
 
 
@@ -55,6 +63,7 @@ def appeal_detail(
 ) -> entries.Record:
     appeal = helpers.fetch_dict(conn, "fundraising_appeals", appeal_id)
     day = as_of or date.today()
+    history.restore(conn, "fundraising_appeals", appeal, day)
     received, donation_count = received_donations_as_of(conn, "appeal_id", appeal_id, day)
     appeal.update(received_cents=received, donation_count=donation_count)
     target = int(appeal["target_cents"])
@@ -148,6 +157,7 @@ def transition_appeal(
                     f"{open_pledges} active pledge(s) still point at this appeal;"
                     " add a note to close anyway"
                 )
+        history.remember(conn, "fundraising_appeals", appeal, day)
         conn.execute(
             "UPDATE fundraising_appeals SET status = ?,"
             " note = CASE WHEN ? != '' THEN ? ELSE note END, updated_at = ? WHERE id = ?",
@@ -278,6 +288,13 @@ def donation_detail(
     donation = helpers.fetch_dict(conn, "donations", donation_id)
     day = as_of or date.today()
     received = date.fromisoformat(helpers.row_text(donation, "received_on"))
+    history.restore(conn, "donations", donation, day)
+    if donation["refunded_on"] and donation["refunded_on"] > day.isoformat():
+        donation.update(status="received", refunded_on=None)
+    if donation["status"] in ("pending", "received"):
+        donation["refund_reason"] = ""
+    if donation["thanked_on"] and donation["thanked_on"] > day.isoformat():
+        donation["thanked_on"] = None
     donation["age_days"] = (day - received).days
     awaiting_thanks = (
         donation["status"] == "received"
@@ -290,6 +307,23 @@ def donation_detail(
         else bool(awaiting_thanks and donation["age_days"] > thank_target_days)
     )
     return donation
+
+
+def _pay_instalment(conn: entries.Conn, pledge: entries.Row, received: date) -> None:
+    paid = int(pledge["instalments_paid"]) + 1
+    total = pledge["instalments_total"]
+    done = total is not None and paid >= int(total)
+    history.remember(conn, "donation_pledges", pledge, received)
+    if pledge["frequency"] == "monthly":
+        next_due = add_months(helpers.row_date(pledge, "starts_on"), paid)
+    else:
+        next_due = received + timedelta(days=_FREQUENCY_DAYS[helpers.row_text(pledge, "frequency")])
+    conn.execute(
+        "UPDATE donation_pledges SET instalments_paid = ?, next_due_on = ?,"
+        " status = CASE WHEN ? THEN 'completed' ELSE status END, updated_at = ?"
+        " WHERE id = ?",
+        (paid, next_due.isoformat(), 1 if done else 0, helpers.now_iso(), pledge["id"]),
+    )
 
 
 def record_donation(
@@ -377,18 +411,7 @@ def record_donation(
             note=note,
         )
         if pledge is not None and status == "received":
-            paid = int(pledge["instalments_paid"]) + 1
-            total = pledge["instalments_total"]
-            done = total is not None and paid >= int(total)
-            next_due = received + timedelta(
-                days=_FREQUENCY_DAYS[helpers.row_text(pledge, "frequency")]
-            )
-            conn.execute(
-                "UPDATE donation_pledges SET instalments_paid = ?, next_due_on = ?,"
-                " status = CASE WHEN ? THEN 'completed' ELSE status END, updated_at = ?"
-                " WHERE id = ?",
-                (paid, next_due.isoformat(), 1 if done else 0, helpers.now_iso(), pledge_id),
-            )
+            _pay_instalment(conn, pledge, received)
         helpers.audit(
             conn, actor, "donations.donation.record", "donations", donation_id, restriction
         )
@@ -419,6 +442,7 @@ def transition_donation(
         validation.require_not_future(day, "on")
         if day < date.fromisoformat(helpers.row_text(donation, "received_on")):
             raise ValidationError("transition date cannot precede the received date")
+        history.remember(conn, "donations", donation, day)
         helpers.update_audited(
             conn,
             actor,
@@ -428,6 +452,16 @@ def transition_donation(
             "status refund_reason refunded_on",
             (to_status, reason, day.isoformat() if to_status == "refunded" else None),
         )
+        if to_status == "received" and donation["pledge_id"] is not None:
+            pledge = helpers.get_row(conn, "donation_pledges", donation["pledge_id"])
+            _pay_instalment(conn, pledge, day)
+        if to_status == "refunded":
+            from .gift_aid_history import on_refund
+
+            return {
+                **on_refund(conn, donation_id, day),
+                **donation_detail(conn, donation_id, as_of=day),
+            }
         return donation_detail(conn, donation_id, as_of=day)
 
 

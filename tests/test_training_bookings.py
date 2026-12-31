@@ -87,6 +87,10 @@ def test_attendance_and_completion_gates(clinic):
     report = training_bookings.training_report(store, as_of="2026-12-12")
     assert report["totals"]["attended"] == 1
     assert report["totals"]["no_show_rate"] == 0.0
+    before = training_bookings.training_report(store, as_of="2026-11-30")
+    assert before["totals"]["committed_cost_cents"] == 0
+    booked = training_bookings.training_report(store, as_of="2026-12-10")
+    assert booked["totals"]["booked"] == 1 and booked["totals"]["attended"] == 0
 
 
 def test_overlapping_course_refused(clinic):

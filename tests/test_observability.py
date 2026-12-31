@@ -15,7 +15,7 @@ def test_health_reports_ok_with_aggregate_counts(clinic):
     result = observability.health(clinic["store"])
     assert result["status"] == "ok"
     assert result["integrity"] == "ok"
-    assert result["schema_version"] == result["expected_schema_version"] == 50
+    assert result["schema_version"] == result["expected_schema_version"] == 51
     assert result["counts"]["matters"] == 1
     assert result["counts"]["persons"] == 1
     assert result["problems"] == []
@@ -194,7 +194,7 @@ def test_health_library_available_copies_subtracts_loans(clinic):
     assert result["library_available_copies"] == 2
 
 
-def test_health_key_set_and_order_snapshot(clinic):
+def test_health_key_set_and_order_snapshot(clinic, uk_limits):
     # Guards dedup conversions: a dropped or reordered health count
     # changes this digest. Update only with a deliberate key change.
     import hashlib
@@ -224,22 +224,12 @@ def test_health_key_set_and_order_snapshot(clinic):
     assert digest == "e19ece268739891093c85ed3a41c9af392475ec29186957fd3c2a8b0cd2d27be"
 
 
-def test_health_without_setup_says_not_set_up_yet(tmp_path, capsys):
-    """First command on a fresh install: no country chosen yet.
-
-    Health must not assume a default country, and must not fail
-    with the sourced-settings refusal. It says setup has not been
-    done, names the first step, and returns the documented
-    setup_required code with exit 2.
-    """
+def test_health_without_country_still_checks_database(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("CASEBRIDGE_COUNTRY", raising=False)
     db = str(tmp_path / "clinic.db")
-    assert main(["--db", db, "--json", "health"]) == 2
-    captured = capsys.readouterr()
-    payload = json.loads(captured.err.strip().splitlines()[-1])
-    assert payload["error"] == "setup_required"
-    assert "not set up yet" in payload["message"]
-    assert "--country" in payload["message"]
-    assert "country must name" not in payload["message"]
-    # Naming the country (the setup step) makes health answer.
-    assert main(["--db", db, "--country", "United Kingdom", "--json", "health"]) == 0
-    assert json.loads(capsys.readouterr().out)["status"] == "ok"
+    for country in ([], ["--country", "Other"]):
+        assert main(["--db", db, *country, "--json", "health"]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result["status"] == "ok"
+        assert "co2_action_ppm" in result["omitted_limits"]
+        assert "air_poor_latest" not in result

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .audit_tail import audit_row
 from .errors import ConflictError, RuleError, StateError, ValidationError
 from .store import Store
@@ -182,6 +182,7 @@ def resolve_appointment(
             validation.require_moment_not_future(
                 datetime.fromisoformat(appointment["starts_at"]), "starts_at"
             )
+        history.remember(conn, "appointments", appointment)
         conn.execute("UPDATE appointments SET status = ? WHERE id = ?", (outcome, appointment_id))
         if outcome == "cancelled":
             conn.execute(
@@ -274,6 +275,7 @@ def add_referral(
             partner_id=partner_id,
         )
         if intake_id is not None:
+            history.remember(conn, "intakes", helpers.get_row(conn, "intakes", intake_id), sent)
             conn.execute(
                 "UPDATE intakes SET status = 'referred', updated_at = ?"
                 " WHERE id = ? AND status IN ('new', 'screening', 'conflict_pending')",
@@ -299,12 +301,16 @@ def update_referral(
             )
         if status in ("declined", "completed") and not outcome:
             raise RuleError(f"a {status} referral requires an outcome note")
+        history.remember(conn, "referrals", referral)
         conn.execute(
             "UPDATE referrals SET status = ?, outcome = ? WHERE id = ?",
             (status, outcome, referral_id),
         )
         if status == "declined" and referral["intake_id"] is not None:
             # Partner declined: intake returns to the clinic queue.
+            history.remember(
+                conn, "intakes", helpers.get_row(conn, "intakes", referral["intake_id"])
+            )
             conn.execute(
                 "UPDATE intakes SET status = 'screening', updated_at = ?"
                 " WHERE id = ? AND status = 'referred'",

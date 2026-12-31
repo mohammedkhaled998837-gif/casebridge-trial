@@ -115,12 +115,14 @@ def test_cancel_and_reject_release_donations(clinic):
     assert third["donation_count"] == 2
 
 
-def test_report_unclaimed_and_outstanding(clinic):
+def test_report_unclaimed_and_outstanding(clinic, desk_on):
     store = clinic["store"]
     _donor_with_gifts(store)
+    desk_on("2026-01-31")
     claim = gift_aid.create_claim(
         store, ACTOR, reference="GA-5", period_start="2026-01-01", period_end="2026-01-31"
     )
+    desk_on("2026-04-30")
     gift_aid.submit_claim(store, ACTOR, claim["id"], submitted_on="2026-02-01")
     report = gift_aid.gift_aid_report(store, as_of="2026-03-15")
     assert report["unclaimed"]["donations"] == 1

@@ -3,30 +3,14 @@
 import argparse
 from collections.abc import Callable
 
-from . import csv_import, helpers, reports, screen, settings, transfer
+from . import csv_import, helpers, national, reports, screen, transfer
 from .cli_handlers_equipment import bespoke_equipment_handlers
 from .command_registry import DECLARED_COMMANDS
 from .command_spec import command_handlers
 from .equipment_common import handlers as equipment_handlers
 from .equipment_registry import EQUIPMENT_GROUPS
-from .errors import SetupRequiredError, ValidationError
+from .errors import ValidationError
 from .store import Store
-
-_COUNTRY_COMMAND_PREFIXES = (
-    "rota-",
-    "report-rota",
-    "water-",
-    "report-water",
-    "air-monitor",
-    "air-reading",
-    "report-air",
-    "fuel-tank",
-    "report-fuel-tanks",
-    "report-attention",
-    "health",
-    "status",
-    "metrics",
-)
 
 
 def _validate_actor(store: Store, actor: str, command: str) -> str:
@@ -56,22 +40,6 @@ def _validate_actor(store: Store, actor: str, command: str) -> str:
 
 def dispatch(store: Store, args: argparse.Namespace) -> object:
     actor = _validate_actor(store, args.actor, args.command)
-    if args.command.startswith(_COUNTRY_COMMAND_PREFIXES):
-        # Premises limits belong to a named country; never apply one
-        # country's limits silently in another.
-        country = getattr(args, "country", "") or ""
-        if args.command in ("health", "status", "metrics") and not country.strip():
-            # First command on a fresh install: setup has not been
-            # done. Say so and name the first step; never assume a
-            # default country.
-            known = ", ".join(sorted(c.country for c in settings.COUNTRIES.values()))
-            raise SetupRequiredError(
-                "not set up yet: no country chosen, and no default country "
-                "is assumed. Start with: casebridge --db clinic.db "
-                '--country "<your country>" health, or set CASEBRIDGE_COUNTRY '
-                f"(sourced settings exist for: {known})"
-            )
-        settings.country_settings(country)
     handlers: dict[str, Callable[[], object]] = {
         "report-summary": lambda: reports.summary(
             store, today=args.today, clinic_timezone=args.clinic_timezone
@@ -149,4 +117,11 @@ def dispatch(store: Store, args: argparse.Namespace) -> object:
     handler = handlers.get(args.command)
     if handler is None:  # argparse restricts choices; this guards future drift.
         raise ValidationError(f"unknown command: {args.command}")
-    return handler()
+    country = national.lookup(getattr(args, "country", "") or "")
+    with national.use(country):
+        if args.command == "water-heater-add" and args.min_stored_temp_c is None:
+            args.min_stored_temp_c = national.storage_minimum()
+        result = handler()
+        if isinstance(result, dict):
+            result.update(national.notice(args.command))
+        return result

@@ -19,7 +19,7 @@ ROUND15_TABLES = (
 )
 
 
-def _seed(clinic):
+def _seed(clinic, desk_on=None):
     store = clinic["store"]
     starter = intakes.add_staff(
         store, ACTOR, name="Nia New", role="paralegal", languages="en", capacity=20
@@ -54,7 +54,11 @@ def _seed(clinic):
         end_minute=1020,
     )
     rota.transition_period(store, ACTOR, period["id"], to_status="published", on="2026-01-02")
+    if desk_on:
+        desk_on("2026-01-05")
     rota.request_swap(store, ACTOR, shift_id=shift["id"], to_staff_id=starter["id"], reason="court")
+    if desk_on:
+        desk_on("2026-02-03")
     case = onboarding.start_onboarding(
         store,
         ACTOR,
@@ -120,10 +124,10 @@ def _seed(clinic):
     )
 
 
-def test_v16_round_trip(clinic, tmp_path):
-    _seed(clinic)
+def test_v16_round_trip(clinic, tmp_path, desk_on):
+    _seed(clinic, desk_on)
     bundle = transfer.export_bundle(clinic["store"])
-    assert bundle["schema_version"] == 50
+    assert bundle["schema_version"] == 51
     for table in ROUND15_TABLES:
         assert bundle["tables"][table], table
     target = Store(tmp_path / "restored.db")

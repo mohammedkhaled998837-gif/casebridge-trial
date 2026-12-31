@@ -316,4 +316,4 @@ def test_rooms_appraisals_cli_flow(tmp_path, capsys):
 
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51

@@ -257,6 +257,10 @@ def test_report_missing_awaiting_and_matter_minutes(clinic):
     )
     report = timesheets.timesheets_report(store, as_of="2026-01-08")
     assert report["week_start_on"] == WEEK
+    assert report["totals"]["approved_minutes"] == 0
+    assert report["totals"]["draft_minutes"] == 540
+    assert report["matter_minutes"] == []
+    report = timesheets.timesheets_report(store, week_start_on=WEEK, as_of="2026-01-13")
     assert report["totals"]["approved_minutes"] == 540
     assert report["totals"]["approved_overtime_minutes"] == 60
     assert report["matter_minutes"] == [{"matter_id": matter["id"], "minutes": 540}]

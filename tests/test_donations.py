@@ -191,7 +191,7 @@ def test_pledge_instalments_advance_and_complete(clinic):
         store, ACTOR, amount_cents=1_000, received_on="2026-01-15", pledge_id=pledge["id"]
     )
     after_one = donations.list_pledges(store, as_of="2026-01-16")[0]
-    assert after_one["instalments_paid"] == 1 and after_one["next_due_on"] == "2026-02-14"
+    assert after_one["instalments_paid"] == 1 and after_one["next_due_on"] == "2026-02-15"
     assert after_one["paid_cents"] == 1_000 and not after_one["overdue"]
     donations.record_donation(
         store, ACTOR, amount_cents=1_000, received_on="2026-02-14", pledge_id=pledge["id"]

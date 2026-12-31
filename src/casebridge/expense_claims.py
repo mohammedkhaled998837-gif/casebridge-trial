@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, travel, validation
 from .disbursements import _check_approver, list_disbursements
 from .entries import Conn, Counts, Record
 from .errors import RuleError, ValidationError
@@ -22,6 +22,7 @@ def expense_detail(
 ) -> Record:
     claim = helpers.row_dict(helpers.get_row(conn, "client_expense_claims", claim_id))
     day = as_of or date.today()
+    history.restore(conn, "client_expense_claims", claim, day)
     helpers.present_payment_as_of(claim, day)
     claim["age_days"] = (day - date.fromisoformat(str(claim["expense_on"]))).days
     claim["stale"] = bool(claim["status"] == "submitted" and claim["age_days"] > 14)
@@ -220,11 +221,15 @@ def _disbursement_totals(items: list[Record]) -> Record:
 
 
 def matter_cost_summary(store: Store, *, matter_id: int, as_of: object = None) -> Record:
-    """All case costs for one matter: disbursements plus client expenses."""
+    """Gross paid costs, with pending amounts and recoveries shown separately."""
     day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
     helpers.get_row(store.conn, "matters", matter_id)
     items = list_disbursements(store, matter_id=matter_id, as_of=day)
     claims = list_expense_claims(store, matter_id=matter_id, as_of=day)
+    trips = [c for c in travel.list_claims(store, as_of=day) if c["matter_id"] == matter_id]
+    amounts = _disbursement_totals(items)
+    client_paid = sum(int(c["amount_cents"]) for c in claims if c["status"] == "paid")
+    travel_paid = sum(int(c["total_cents"]) for c in trips if c["status"] == "paid")
     by_category: Counts = {}
     for item in items:
         if item["status"] in _COMMITTED:
@@ -236,10 +241,13 @@ def matter_cost_summary(store: Store, *, matter_id: int, as_of: object = None) -
         "as_of": day.isoformat(),
         "totals": {
             "disbursements": len(items),
-            **_disbursement_totals(items),
-            "client_expense_paid_cents": sum(
-                int(c["amount_cents"]) for c in claims if c["status"] == "paid"
+            **amounts,
+            "client_expense_paid_cents": client_paid,
+            "travel_paid_cents": travel_paid,
+            "travel_pending_cents": sum(
+                int(c["total_cents"]) for c in trips if c["status"] in ("submitted", "approved")
             ),
+            "total_paid_cents": amounts["paid_cents"] + client_paid + travel_paid,
             "client_expense_pending_cents": sum(
                 int(c["amount_cents"]) for c in claims if c["status"] in ("submitted", "approved")
             ),
@@ -247,6 +255,7 @@ def matter_cost_summary(store: Store, *, matter_id: int, as_of: object = None) -
         "committed_by_category_cents": by_category,
         "disbursements": items,
         "expense_claims": claims,
+        "travel_claims": trips,
     }
 
 
@@ -314,6 +323,7 @@ def reverse_expense_decision(
             )
         if claim["decided_on"] and day < date.fromisoformat(str(claim["decided_on"])):
             raise ValidationError("decision reversal date cannot precede the decision date")
+        history.remember(conn, "client_expense_claims", claim, day)
         helpers.update_fields(
             conn,
             "client_expense_claims",
@@ -345,6 +355,7 @@ def reverse_expense_payment(
             raise RuleError(f"expense claim {claim_id} is {claim['status']}; not paid")
         if claim["paid_on"] and day < date.fromisoformat(str(claim["paid_on"])):
             raise ValidationError("reversal date cannot precede the payment date")
+        history.remember(conn, "client_expense_claims", claim, day)
         helpers.update_fields(
             conn,
             "client_expense_claims",

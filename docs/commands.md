@@ -163,7 +163,8 @@ points (within +10, over −20). See `docs/waitlist-and-deadlines.md`.
 | `grant-budget ID --category --allocated-cents` | Set category allocation (never over-allocates) |
 | `grant-virement ID --from-category --to-category --amount-cents --reason` | Move allocation between categories (total unchanged) |
 | `grant-expense ID --category --amount-cents --spent-on --description [--approved-by]` | Expense within category/total ceilings |
-| `grant-expense-void ID --reason` | Void an expense (kept for audit) |
+| `grant-expense-correct ID --amount-cents --reason` | Replace an expense amount today and retain its purchase date |
+| `grant-expense-void ID --reason [--voided-on]` | Void an expense (kept for audit) |
 | `grant-expenses ID [--include-voided]` | List expenses |
 | `grant-payment-schedule ID --amount-cents --due-on [--reference] [--note]` | Schedule an instalment (total capped at grant amount) |
 | `grant-payment-receive ID --received-on [--reference]` | Record an instalment received |
@@ -692,7 +693,7 @@ See `docs/cpd-assets-data-insurance.md`.
 | `expense-claim-decide ID --decision --decided-by-staff-id [--on] [--note]` | Approve/reject expense claim |
 | `expense-claim-pay ID [--on]` | Pay approved expense claim |
 | `expense-claim-list [--status] [--person-id] [--matter-id] [--as-of]` | Client expense claims |
-| `matter-costs --matter-id [--as-of]` | All case costs for one matter |
+| `matter-costs --matter-id [--as-of]` | Paid disbursements, client expenses and staff travel in `total_paid_cents`, with pending claims separate |
 | `report-disbursements [--as-of]` | Commitments, recovery, expense posture |
 | `it-system-add --name [--vendor] [--category] [--owner-staff-id] [--criticality] [--licence-seats] [--licence-renewal-on] [--annual-cost-cents] [--review-interval-days] [--note]` | Register IT system (critical needs owner) |
 | `it-system-transition ID --status [--on] [--note]` | Retiring/retired (grants/reviews block)/active |
@@ -779,7 +780,7 @@ See `docs/rota-onboarding-safety-backups.md`.
 | `appraisal-carry-over --from-appraisal-id --to-appraisal-id` | Copy carried-over objectives |
 | `appraisal-list [--cycle-id] [--staff-id] [--status]` | Appraisals with objectives |
 | `report-appraisals [--as-of]` | Completion, overdue cycles, rating counts |
-| `travel-claim-add --reference --staff-id --purpose --travelled-on [--destination] [--mode] [--distance-km] [--rate-cents-per-km] [--other-costs-cents] [--matter-id] [--note]` | Draft travel/mileage claim |
+| `travel-claim-add --reference --staff-id --purpose --travelled-on [--destination] [--mode] [--distance-km] [--rate-cents-per-km] [--other-costs-cents] [--matter-id] [--note]` | Draft travel claim. Rate is integer minor units per kilometre, other costs use major units |
 | `travel-claim-submit ID [--on]` | Submit draft claim |
 | `travel-claim-decide ID --decision --approver-staff-id [--on] [--note]` | Approve/reject (never claimant) |
 | `travel-claim-pay ID [--on]` | Record payment of approved claim |
@@ -803,7 +804,8 @@ See `docs/rooms-appraisals-travel-keys.md`.
 | `petty-float-add --code --custodian-staff-id --limit-cents [--premises-id] [--opened-on] [--note]` | Petty cash float with named custodian |
 | `petty-float-close ID [--on] [--note]` | Close empty, fully reconciled float |
 | `petty-transaction --float-id --kind --amount-cents [--category] [--description] [--receipt-ref]` | Top-up/spend/refund (balance derived) |
-| `petty-transaction-void ID --reason` | Void a transaction |
+| `petty-transaction-correct ID --amount-cents --reason` | Replace a transaction amount today |
+| `petty-transaction-void ID --reason [--voided-on]` | Void a transaction |
 | `petty-reconcile --float-id --counted-cents --counter-staff-id [--counted-on]` | Independent count (never custodian) |
 | `petty-variance-resolve ID --resolution-note [--on]` | Resolve reconciliation variance |
 | `petty-float-list [--status] [--as-of]` | Floats with derived balances |
@@ -1061,6 +1063,7 @@ See `docs/water-lighting-dse-access.md`.
 | `gift-aid-claim-create --reference --period-start --period-end` | Batch unclaimed declared donations |
 | `gift-aid-claim-submit ID [--submitted-on]` | Submit draft claim |
 | `gift-aid-claim-payment ID --paid-cents [--paid-on]` | Record reclaim payment |
+| `gift-aid-claim-return ID --amount-cents [--on]` | Record reclaim on refunded gifts that was given back, or taken off before payment |
 | `gift-aid-claim-reject ID --rejection-detail` | Reject claim, release donations |
 | `gift-aid-claim-cancel ID --note` | Cancel draft claim, release donations |
 | `gift-aid-claim-list [--status]` | Claims |

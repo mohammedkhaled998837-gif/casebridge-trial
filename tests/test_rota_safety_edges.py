@@ -117,7 +117,7 @@ def test_csv_exports_hide_sensitive_fields(clinic, tmp_path):
 def test_health_and_metrics_rota_safety(clinic):
     _seed_attention(clinic)
     health = observability.health(clinic["store"])
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51
     assert health["draft_rota_periods"] == 1
     assert health["open_onboarding_cases"] == 1
     assert health["open_safety_incidents"] == 1

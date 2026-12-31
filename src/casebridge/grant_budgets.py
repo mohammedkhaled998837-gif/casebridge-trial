@@ -19,7 +19,7 @@ def _spent_cents(conn: Conn, grant_id: int, category: OptText = None, as_of: Opt
         # spent by then, and not yet voided by then. Voiding a
         # March expense in April leaves March spent and frees
         # April; a legacy void with no recorded day stays out.
-        sql += " AND spent_on <= ? AND (voided = 0 OR (voided_on IS NOT NULL AND voided_on > ?))"
+        sql += " AND COALESCE(posted_on, spent_on) <= ? AND (voided = 0 OR voided_on > ?)"
         params.extend([as_of, as_of])
     else:
         sql += " AND voided = 0"
@@ -148,3 +148,28 @@ def vire_budget(
         from .funding import grant_detail
 
         return grant_detail(conn, grant_id)
+
+
+def check_expense_budget(conn: Conn, grant: Record, category: str, amount_cents: int) -> None:
+    grant_id = int(grant["id"])
+    line = conn.execute(
+        "SELECT allocated_cents FROM grant_budgets WHERE grant_id = ? AND category = ?",
+        (grant_id, category),
+    ).fetchone()
+    if line is None:
+        raise RuleError(
+            f"no budget line for category {category}; add a "
+            "budget line first so spending is planned"
+        )
+    category_spent = _spent_cents(conn, grant_id, category)
+    if category_spent + amount_cents > int(line["allocated_cents"]):
+        raise RuleError(
+            f"category {category} has {int(line['allocated_cents']) - category_spent}"
+            f" cents left; expense of {amount_cents} exceeds it"
+        )
+    total_spent = _spent_cents(conn, grant_id)
+    if total_spent + amount_cents > int(grant["amount_cents"]):
+        raise RuleError(
+            f"grant has {int(grant['amount_cents']) - total_spent} cents left;"
+            f" expense of {amount_cents} exceeds it"
+        )

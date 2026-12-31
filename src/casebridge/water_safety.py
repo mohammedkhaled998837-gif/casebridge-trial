@@ -12,16 +12,13 @@ Location detail never appears in reports.
 
 from datetime import date, timedelta
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, national, validation
 from .audit_tail import audited
 from .errors import RuleError, StateError, ValidationError
-from .settings import UNITED_KINGDOM
 from .store import Store
 
 KINDS = ("hot_tap", "cold_tap", "shower", "tank", "other")
 STATUSES = validation.SERVICE_STATUSES
-HOT_MINIMUM_TENTHS = UNITED_KINGDOM.hot_water_outlet_min_c * 10  # named UK setting
-COLD_MAXIMUM_TENTHS = UNITED_KINGDOM.cold_water_below_c * 10  # named UK setting
 
 
 def _verdict(
@@ -31,10 +28,15 @@ def _verdict(
         return "fail"
     if temperature_tenths is None:
         return "pass"
+    if kind == "other":
+        return "pass"
+    country = national.selected()
+    if country is None:
+        return "unassessed"
     if kind in ("hot_tap", "shower", "tank"):
-        return "pass" if temperature_tenths >= HOT_MINIMUM_TENTHS else "fail"
+        return "pass" if temperature_tenths >= country.hot_water_outlet_min_c * 10 else "fail"
     if kind == "cold_tap":
-        return "pass" if temperature_tenths < COLD_MAXIMUM_TENTHS else "fail"  # HSE: below 20C
+        return "pass" if temperature_tenths < country.cold_water_below_c * 10 else "fail"
     return "pass"
 
 
@@ -43,10 +45,13 @@ def outlet_detail(
 ) -> entries.Record:
     day = as_of or date.today()
     outlet = helpers.row_dict(helpers.get_row(conn, "water_outlets", outlet_id))
+    history.restore(conn, "water_outlets", outlet, day)
     helpers.derive_due(
         outlet, day, "last_flushed_on flush_interval_days next_flush_due_on flush_overdue"
     )
-    outlet["checks"] = helpers.row_count(conn, "water_checks WHERE outlet_id = ?", (outlet_id,))
+    outlet["checks"] = helpers.row_count(
+        conn, "water_checks WHERE outlet_id = ? AND checked_on <= ?", (outlet_id, day.isoformat())
+    )
     return outlet
 
 
@@ -124,6 +129,7 @@ def record_check(
         helpers.active_staff(conn, checked_by_staff_id)
         if outlet["last_flushed_on"] and day.isoformat() < str(outlet["last_flushed_on"]):
             raise ValidationError("checked_on cannot be before the last recorded flush")
+        history.remember(conn, "water_outlets", outlet, day)
         verdict = _verdict(
             str(outlet["kind"]), flushed_minutes, temperature_tenths, minimum_flush_minutes
         )
@@ -146,6 +152,8 @@ def record_check(
             ),
         )
         status = "in_service" if verdict == "pass" else "out_of_service"
+        if verdict == "unassessed":
+            status = str(outlet["status"])
         flushed_on = day.isoformat() if flushed_minutes > 0 else outlet["last_flushed_on"]
         helpers.update_fields(
             conn, "water_outlets", outlet_id, "status last_flushed_on", (status, flushed_on)
@@ -196,6 +204,7 @@ def water_report(store: Store, *, as_of: object = None, due_within_days: int = 2
     horizon = (day + timedelta(days=due_within_days)).isoformat()
     return {
         "as_of": day.isoformat(),
+        **national.notice("report-water"),
         "outlets": rows,
         "overdue": [e for e in rows if e["flush_overdue"]],
         "out_of_service": [e for e in rows if e["status"] == "out_of_service"],
@@ -210,6 +219,7 @@ def water_report(store: Store, *, as_of: object = None, due_within_days: int = 2
             e for e in rows if e["status"] != "retired" and e["last_flushed_on"] is None
         ],
         "totals": {
+            **national.notice("report-water"),
             "outlets": len(rows),
             "in_service": sum(1 for e in rows if e["status"] == "in_service"),
             "out_of_service": sum(1 for e in rows if e["status"] == "out_of_service"),

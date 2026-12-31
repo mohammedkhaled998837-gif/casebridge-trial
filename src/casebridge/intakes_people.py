@@ -1,6 +1,6 @@
 """Staff, interpreters and persons (split from intakes)."""
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, validation
 from .audit_tail import audit_row
 from .entries import Conn, OptText, Record, Row
 from .errors import RuleError
@@ -155,6 +155,7 @@ def _recheck_conflict_after_rename(
     if intake["status"] == "accepted":
         status = "accepted"
     note = "; ".join(f"{hit['kind']}: {hit['name']}" for hit in hits)
+    history.remember(conn, "intakes", intake)
     helpers.update_fields(
         conn,
         "intakes",
@@ -245,11 +246,12 @@ def update_person(
         # the conflict check, which is rechecked in place below.
         if (row["household_size"], row["monthly_income_cents"]) != (size, income):
             stale = conn.execute(
-                "SELECT id FROM intakes WHERE person_id = ?"
+                "SELECT * FROM intakes WHERE person_id = ?"
                 " AND status IN ('screening', 'conflict_pending')",
                 (person_id,),
             ).fetchall()
             for stale_row in stale:
+                history.remember(conn, "intakes", stale_row)
                 helpers.update_fields(
                     conn,
                     "intakes",

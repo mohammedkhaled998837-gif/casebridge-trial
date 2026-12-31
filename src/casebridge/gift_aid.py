@@ -12,9 +12,11 @@ Rejection detail never appears in reports.
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, gift_aid_history, helpers, listing, validation
 from .audit_tail import audited
+from .donations import received_by
 from .errors import RuleError, StateError, ValidationError
+from .gift_aid_history import record_return as record_return
 from .store import Store
 
 STATUSES = ("draft", "submitted", "paid", "part_paid", "rejected", "cancelled")
@@ -28,11 +30,7 @@ def reclaim_for(amount_cents: int) -> int:
 def claim_detail(conn: entries.Conn, claim_id: int) -> entries.Record:
     claim = helpers.row_dict(helpers.get_row(conn, "gift_aid_claims", claim_id))
     claim["items"] = helpers.row_count(conn, "gift_aid_claim_items WHERE claim_id = ?", (claim_id,))
-    claim["outstanding_cents"] = (
-        int(claim["reclaim_total_cents"]) - int(claim["paid_cents"])
-        if claim["status"] in ("submitted", "part_paid")
-        else 0
-    )
+    gift_aid_history.present(conn, claim, validation.today().isoformat())
     return claim
 
 
@@ -43,23 +41,27 @@ def unclaimed_donations(
     # received and claimable then; the refund belongs to its own
     # month. Without as_of (claim creation today) only gifts still
     # received count.
-    received = (
-        "d.status = 'received'"
-        if as_of is None
-        else "(d.status = 'received'"
-        " OR (d.status = 'refunded' AND d.refunded_on IS NOT NULL AND d.refunded_on > ?))"
-    )
     params: tuple[str, ...] = (period_start, period_end)
+    claimed = "SELECT donation_id FROM gift_aid_claim_items"
     if as_of is not None:
-        params = (as_of, period_start, period_end)
-    return conn.execute(
-        "SELECT d.id, d.amount_cents, d.received_on FROM donations d"
-        f" WHERE d.gift_aid_declared = 1 AND {received}"
+        claimed = (
+            "SELECT i.donation_id FROM gift_aid_claim_items i "
+            "JOIN gift_aid_claims c ON c.id = i.claim_id WHERE substr(c.created_at,1,10) <= ? "
+            "UNION SELECT m.donation_id FROM gift_aid_movements m "
+            "JOIN gift_aid_claims c ON c.id = m.claim_id WHERE m.kind IN ('removed','released') "
+            "AND substr(c.created_at,1,10) <= ? AND m.moved_on > ?"
+        )
+        params = (period_start, period_end, as_of, as_of, as_of)
+    rows = conn.execute(
+        "SELECT d.id, d.amount_cents, d.received_on, d.status, d.refunded_on FROM donations d"
+        " WHERE d.gift_aid_declared = 1"
         " AND d.received_on BETWEEN ? AND ?"
-        " AND d.id NOT IN (SELECT donation_id FROM gift_aid_claim_items)"
+        f" AND d.id NOT IN ({claimed})"
         " ORDER BY d.received_on, d.id",
         params,
     ).fetchall()
+    day = date.fromisoformat(as_of) if as_of else validation.today()
+    return [row for row in rows if received_by(conn, row, day)]
 
 
 def create_claim(
@@ -143,6 +145,8 @@ def submit_claim(
         claim = helpers.get_row(conn, "gift_aid_claims", claim_id)
         if claim["status"] != "draft":
             raise StateError(f"gift aid claim {claim_id} is {claim['status']}; cannot submit")
+        if not claim["donation_count"]:
+            raise RuleError("empty draft after refund. Use gift-aid-claim-cancel")
         if day.isoformat() < str(claim["period_end"]):
             raise ValidationError("a claim cannot be submitted before its period ends")
         conn.execute(
@@ -177,6 +181,9 @@ def record_payment(
         total_paid = int(claim["paid_cents"]) + paid_cents
         if total_paid > int(claim["reclaim_total_cents"]):
             raise RuleError("payment exceeds the reclaim total")
+        if claim["paid_on"] and day.isoformat() < claim["paid_on"]:
+            raise RuleError("payment precedes the last payment. Check gift-aid-claim-list")
+        gift_aid_history.movement(conn, claim_id, "payment", paid_cents, day)
         status = "paid" if total_paid == int(claim["reclaim_total_cents"]) else "part_paid"
         helpers.update_audited(
             conn,
@@ -191,10 +198,6 @@ def record_payment(
         return claim_detail(conn, claim_id)
 
 
-def _release(conn: entries.Conn, claim_id: int) -> None:
-    conn.execute("DELETE FROM gift_aid_claim_items WHERE claim_id = ?", (claim_id,))
-
-
 def reject_claim(
     store: Store, actor: str, claim_id: int, *, rejection_detail: str, note: str = ""
 ) -> entries.Record:
@@ -206,7 +209,7 @@ def reject_claim(
             raise StateError(f"gift aid claim {claim_id} is {claim['status']}; cannot reject")
         if int(claim["paid_cents"]) > 0:
             raise StateError("a part-paid claim cannot be rejected; record the shortfall")
-        _release(conn, claim_id)
+        gift_aid_history.release(conn, claim_id)
         conn.execute(
             "UPDATE gift_aid_claims SET status = 'rejected', rejection_detail = ?,"
             " note = ?, updated_at = ? WHERE id = ?",
@@ -220,7 +223,7 @@ def _cancel_claim_body(
 ) -> tuple[entries.Record, str]:
     if claim["status"] != "draft":
         raise StateError(f"gift aid claim {claim_id} is {claim['status']}; cannot cancel")
-    _release(conn, claim_id)
+    gift_aid_history.release(conn, claim_id)
     return {"status": "cancelled", "note": note}, ""
 
 
@@ -241,32 +244,14 @@ list_items = listing.row_lister(
 )
 
 
-def _present_claim_as_of(claim: entries.Record, day: date) -> None:
-    """Show the claim as it stood on ``day``, not as it stands now.
-
-    A submission dated after the day had not happened then, so the
-    claim was still a draft with nothing paid or outstanding; a
-    payment dated after the day likewise leaves that day submitted
-    and unpaid, so an April payment never rewrites March's report
-    (money case 11: a closed month never changes). Rejection and
-    cancellation record no day of their own, so those statuses are
-    left as recorded rather than inventing a day.
-    """
-    if claim["submitted_on"] and str(claim["submitted_on"]) > day.isoformat():
-        claim["status"] = "draft"
-        claim["submitted_on"] = None
-        claim["paid_cents"] = 0
-        claim["outstanding_cents"] = 0
-    elif claim["paid_on"] and str(claim["paid_on"]) > day.isoformat():
-        claim["status"] = "submitted"
-        claim["paid_cents"] = 0
-        claim["outstanding_cents"] = int(claim["reclaim_total_cents"])
-
-
 def _gift_aid_report_body(store: Store, day: date) -> entries.Record:
-    claims = list_claims(store)
+    claims = helpers.select_rows(
+        store.conn,
+        "gift_aid_claims WHERE substr(created_at, 1, 10) <= ? ORDER BY period_end, id",
+        (day.isoformat(),),
+    )
     for claim in claims:
-        _present_claim_as_of(claim, day)
+        gift_aid_history.present(store.conn, claim, day.isoformat())
     rows = [
         {
             "claim_id": c["id"],
@@ -278,6 +263,8 @@ def _gift_aid_report_body(store: Store, day: date) -> entries.Record:
             "donation_total_cents": c["donation_total_cents"],
             "reclaim_total_cents": c["reclaim_total_cents"],
             "paid_cents": c["paid_cents"],
+            "returned_cents": c["returned_cents"],
+            "repayment_due_cents": c["repayment_due_cents"],
             "outstanding_cents": c["outstanding_cents"],
             "submitted_on": c["submitted_on"],
             "days_since_submitted": (
@@ -295,7 +282,8 @@ def _gift_aid_report_body(store: Store, day: date) -> entries.Record:
     return {
         "as_of": day.isoformat(),
         "claims": rows,
-        "awaiting_payment": [e for e in rows if e["status"] in ("submitted", "part_paid")],
+        "awaiting_payment": [e for e in rows if e["outstanding_cents"]],
+        "repayments_due": [e for e in rows if e["repayment_due_cents"]],
         "drafts": [e for e in rows if e["status"] == "draft"],
         "claims_by_status": by_status,
         "unclaimed": {
@@ -305,6 +293,8 @@ def _gift_aid_report_body(store: Store, day: date) -> entries.Record:
         },
         "totals": {
             "claims": len(rows),
+            "repayment_due_cents": sum(int(e["repayment_due_cents"]) for e in rows),
+            "returned_cents": sum(int(e["returned_cents"]) for e in rows),
             "reclaim_claimed_cents": sum(
                 int(e["reclaim_total_cents"])
                 for e in rows

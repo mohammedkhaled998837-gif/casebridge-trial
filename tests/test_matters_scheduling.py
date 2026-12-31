@@ -209,7 +209,8 @@ def test_referral_flow_marks_intake_and_enforces_transitions(clinic):
         scheduling.update_referral(store, ACTOR, referral["id"], status="accepted")
 
 
-def test_reports_aggregate_real_data(clinic):
+def test_reports_aggregate_real_data(clinic, desk_on):
+    desk_on("2026-01-10")
     store = clinic["store"]
     person, _, matter = make_matter(clinic)
     matters.add_deadline(

@@ -526,7 +526,7 @@ def test_education_pathways_cli_flow(tmp_path, capsys):
     # Health, metrics, attention and CSV exports cover education pathways.
     assert run(db, "health") == 0
     health = out(capsys)
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51
     assert health["counts"]["education_sessions"] == 1
     assert health["active_pathways"] == 1
     assert main(["--db", str(db), "--country", "United Kingdom", "metrics"]) == 0

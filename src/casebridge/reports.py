@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import entries, helpers, settings, validation
+from . import case_history, entries, helpers, settings, validation
 from .errors import ValidationError
 from .store import Store
 
@@ -23,35 +23,7 @@ def summary(store: Store, *, today: object = None, clinic_timezone: str = "") ->
         if today is not None
         else settings.clinic_today(clinic_timezone)
     )
-    return helpers.report_dict(
-        day,
-        intakes_by_status=_counts(store, "SELECT status, COUNT(*) FROM intakes GROUP BY status"),
-        intakes_by_issue=_counts(
-            store, "SELECT issue_area, COUNT(*) FROM intakes GROUP BY issue_area"
-        ),
-        matters_by_status=_counts(store, "SELECT status, COUNT(*) FROM matters GROUP BY status"),
-        matters_by_issue=_counts(
-            store, "SELECT issue_area, COUNT(*) FROM matters GROUP BY issue_area"
-        ),
-        deadlines_pending=store.conn.execute(
-            "SELECT COUNT(*) FROM deadlines WHERE status = 'pending'"
-        ).fetchone()[0],
-        deadlines_overdue=store.conn.execute(
-            "SELECT COUNT(*) FROM deadlines WHERE status = 'pending' AND due_on < ?",
-            (day.isoformat(),),
-        ).fetchone()[0],
-        appointments_scheduled=store.conn.execute(
-            "SELECT COUNT(*) FROM appointments WHERE status = 'scheduled'"
-        ).fetchone()[0],
-        referrals_open=store.conn.execute(
-            "SELECT COUNT(*) FROM referrals WHERE status IN ('sent', 'accepted')"
-        ).fetchone()[0],
-        documents_outstanding=store.conn.execute(
-            "SELECT COUNT(*) FROM documents d JOIN matters m ON m.id = d.matter_id"
-            " WHERE m.status != 'closed' AND d.required = 1"
-            " AND d.status IN ('needed', 'received')"
-        ).fetchone()[0],
-    )
+    return case_history.summary(store.conn, day)
 
 
 def caseload(store: Store) -> list[entries.Record]:
@@ -91,17 +63,13 @@ def deadline_report(
     )
     within_days = validation.require_int(within_days, "within_days", minimum=0, maximum=365)
     horizon = day + timedelta(days=within_days)
-    rows = store.conn.execute(
-        "SELECT d.id, d.matter_id, d.title, d.kind, d.due_on, d.owner_id,"
-        " m.title AS matter_title FROM deadlines d"
-        " JOIN matters m ON m.id = d.matter_id"
-        " WHERE d.status = 'pending' AND d.due_on <= ? ORDER BY d.due_on, d.id",
-        (horizon.isoformat(),),
-    ).fetchall()
     overdue: list[entries.Record] = []
     upcoming: list[entries.Record] = []
-    for row in rows:
-        entry = dict(row)
+    for row in case_history.pending(store.conn, day):
+        if row["due_on"] > horizon.isoformat():
+            continue
+        entry = helpers.project(row, "id matter_id title kind due_on owner_id")
+        entry["matter_title"] = helpers.get_row(store.conn, "matters", row["matter_id"])["title"]
         entry["days_until_due"] = (date.fromisoformat(row["due_on"]) - day).days
         (overdue if entry["days_until_due"] < 0 else upcoming).append(entry)
     return helpers.report_dict(day, within_days=within_days, overdue=overdue, upcoming=upcoming)
@@ -170,12 +138,11 @@ def referral_aging(
         if today is not None
         else settings.clinic_today(clinic_timezone)
     )
-    rows = store.conn.execute(
-        "SELECT * FROM referrals WHERE status IN ('sent', 'accepted') ORDER BY sent_on, id"
-    ).fetchall()
     result = []
-    for row in rows:
+    for row in case_history.open_referrals(store.conn, day):
         entry = dict(row)
+        if entry["status"] == "sent":
+            entry["outcome"] = ""
         entry["days_open"] = (day - date.fromisoformat(row["sent_on"])).days
         entry["follow_up_due"] = bool(
             row["follow_up_on"] and row["follow_up_on"] <= day.isoformat()

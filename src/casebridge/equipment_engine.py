@@ -34,7 +34,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
-from . import helpers, validation
+from . import helpers, history, national, validation
 from .declared import label_map
 from .entries import Conn, Record, StrList
 from .equipment_common import EquipmentSpec
@@ -105,6 +105,7 @@ def decommission(
         row = helpers.get_row(conn, spec.table, item_id)
         if row["status"] == spec.terminal_status:
             raise StateError(f"{_label(spec)} {item_id} already {spec.terminal_status}")
+        history.remember(conn, spec.table, row)
         conn.execute(
             f"UPDATE {spec.table} SET status = ?, note = ?, updated_at = ? WHERE id = ?",
             (spec.terminal_status, note, helpers.now_iso(), item_id),
@@ -142,9 +143,6 @@ def list_items(
         day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
     clauses: StrList = []
     params: list[Any] = []
-    if status:
-        clauses.append("status = ?")
-        params.append(status)
     for field, value in filters.items():
         if value:
             clauses.append(f"{field} = ?")
@@ -153,7 +151,8 @@ def list_items(
     rows = store.conn.execute(
         f"SELECT id FROM {spec.table} {where} ORDER BY code", params
     ).fetchall()
-    return [detail(spec, store.conn, int(r["id"]), as_of=day, hooks=hooks) for r in rows]
+    items = [detail(spec, store.conn, int(r["id"]), as_of=day, hooks=hooks) for r in rows]
+    return [item for item in items if status is None or item["status"] == status]
 
 
 def list_events(
@@ -296,6 +295,8 @@ def report(
     if hooks is not None:
         for key, function in hooks.aggregates:
             result[key] = function(entries, in_use)
+    if spec.table in ("water_heaters", "fuel_tanks"):
+        result.update(national.notice("report-" + spec.table.replace("_", "-")))
     return result
 
 

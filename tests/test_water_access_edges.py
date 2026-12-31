@@ -78,7 +78,7 @@ def _seed(clinic):
     return store
 
 
-def test_attention_and_health_surface_water_access(clinic):
+def test_attention_and_health_surface_water_access(clinic, uk_limits):
     store = _seed(clinic)
     from datetime import date
 
@@ -86,7 +86,7 @@ def test_attention_and_health_surface_water_access(clinic):
     areas = {item["area"] for item in items["items"]}
     assert {"water", "emergency_lighting", "dse", "access"} <= areas
     health = observability.health(store)
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51
     assert health["water_out_of_service"] == 1
     assert health["emergency_lights_out_of_service"] == 1
     assert health["dse_overdue_actions"] == 1

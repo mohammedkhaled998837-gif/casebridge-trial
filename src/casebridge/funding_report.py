@@ -10,7 +10,7 @@ file); it never silently becomes a number.
 import math
 from datetime import date
 
-from . import helpers, validation
+from . import helpers, history, validation
 from .entries import Record
 from .errors import ValidationError
 from .funding import list_grants
@@ -43,21 +43,23 @@ def funding_report(
     programmes = []
     for programme in list_programmes(store, include_inactive=True):
         grants = list_grants(store, programme_id=int(programme["id"]), as_of=day)
+        history.restore(store.conn, "programmes", programme, day)
         live = [g for g in grants if g["status"] in ("awarded", "active")]
-        # Programme spent comes from the same as_of-bounded grant rows,
-        # never a separate all-time sum: a June report must not count
-        # a December expense.
+        # All programme totals use the same dated grants, including the
+        # set of currencies and the number of grants in each state.
         spent_by_currency: dict[str, int] = {}
-        for g in grants:
-            spent_by_currency[g["currency"]] = spent_by_currency.get(g["currency"], 0) + int(
-                g["spent_cents"]
-            )
-        for currency in programme.get("spent_by_currency", {}):
+        awarded_by_currency: dict[str, int] = {}
+        for grant in grants:
+            currency = grant["currency"]
             spent_by_currency.setdefault(currency, 0)
+            awarded_by_currency.setdefault(currency, 0)
+            spent_by_currency[currency] += int(grant["spent_cents"])
+            if grant["status"] in ("awarded", "active", "closed"):
+                awarded_by_currency[currency] += int(grant["amount_cents"])
         mixed = len(spent_by_currency) > 1
         spent_cents = None if mixed else sum(spent_by_currency.values())
         remaining_by_currency = {
-            currency: programme.get("awarded_by_currency", {}).get(currency, 0) - cents
+            currency: awarded_by_currency[currency] - cents
             for currency, cents in spent_by_currency.items()
         }
         # Volunteer hours are bounded by the report day too: hours
@@ -69,19 +71,21 @@ def funding_report(
             "volunteer_hours WHERE programme_id = ? AND worked_on <= ?",
             (int(programme["id"]), day.isoformat()),
         )
+        if not grants and not volunteer_minutes and programme["created_at"][:10] > day.isoformat():
+            continue
         programmes.append(
             {
                 "programme_id": programme["id"],
                 "name": programme["name"],
                 "active": helpers.row_bool(programme, "active"),
                 "issue_area": programme["issue_area"],
-                "grants_by_status": programme["grants_by_status"],
-                "awarded_cents": programme["awarded_cents"],
-                "awarded_by_currency": programme.get("awarded_by_currency", {}),
-                "currencies_mixed": programme.get("currencies_mixed", False),
+                "grants_by_status": helpers.group_entries(grants, "status"),
+                "awarded_cents": None if mixed else sum(awarded_by_currency.values()),
+                "awarded_by_currency": awarded_by_currency,
+                "currencies_mixed": mixed,
                 "spent_cents": spent_cents,
                 "spent_by_currency": spent_by_currency,
-                "remaining_cents": (None if mixed else programme["awarded_cents"] - spent_cents),
+                "remaining_cents": None if mixed else sum(remaining_by_currency.values()),
                 "remaining_by_currency": remaining_by_currency,
                 "volunteer_hours": round(volunteer_minutes / 60, 2),
                 "grants": [

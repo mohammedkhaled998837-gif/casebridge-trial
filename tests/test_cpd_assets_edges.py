@@ -109,7 +109,7 @@ def test_health_and_metrics_counts(clinic):
     _seed(clinic)
     store = clinic["store"]
     health = observability.health(store)
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51
     assert health["counts"]["assets"] == 1
     assert health["counts"]["data_breaches"] == 1
     assert health["lost_assets"] == 1

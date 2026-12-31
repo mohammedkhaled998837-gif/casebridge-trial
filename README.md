@@ -5,8 +5,7 @@ intakes and screening, matters and deadlines, appointments and sessions,
 volunteers, funding, governance, premises and equipment operations, and
 the registers a clinic needs day to day — with CSV/JSON import/export,
 structured logging, health/metrics reporting, and an audit trail. The
-full domain catalogue is in `docs/domains.md`. An Arabic version of
-this README is in `docs/README.ar.md`.
+full domain catalogue is in `docs/domains.md`.
 
 **Operations only.** Casebridge records and coordinates clinic work. It does
 not provide legal advice, assess the merits of any case, or determine
@@ -93,8 +92,7 @@ finish, using the ready-made files in `examples/workday/`. The files
 carry natural errors like the ones in everyday spreadsheets: a
 duplicate row, a missing cell, and a date written another way. The
 point is to see the program report every error by line number and
-import the good rows exactly once, without making duplicates. An
-Arabic version of this README is in `docs/README.ar.md`.
+import the good rows exactly once, without making duplicates.
 
 Casebridge is an operations and record-keeping tool only; it does not
 provide legal advice or decide anyone's eligibility for representation.
@@ -232,13 +230,13 @@ vague refusal.
 
 ```bash
 casebridge --db clinic.db report-summary --today 2026-01-06
-casebridge --db clinic.db --country "United Kingdom" report-attention --as-of 2026-01-06 --choices-file clinic-choices.json
+casebridge --db clinic.db report-attention --as-of 2026-01-06 --choices-file clinic-choices.json
 casebridge --db clinic.db --actor "Ana Ruiz" csv-export persons persons-out.csv
 casebridge --db clinic.db --actor "Ana Ruiz" export backup.json
 casebridge --db restored.db --actor "Ana Ruiz" init
 casebridge --db restored.db --actor "Ana Ruiz" import backup.json
 casebridge --db restored.db matter-list
-casebridge --db clinic.db --country "United Kingdom" health
+casebridge --db clinic.db health
 ```
 
 Expected: the day summary shows the open matter, the attention report
@@ -402,7 +400,7 @@ back out (`0600`).
 | Variable | Meaning |
 |---|---|
 | `CASEBRIDGE_LOG_LEVEL` | Structured log level (`DEBUG`/`INFO`/`WARNING`/`ERROR`) |
-| `CASEBRIDGE_COUNTRY` | Your country, named by you; required for `health` and premises limits, no default is assumed (`--country` overrides it) |
+| `CASEBRIDGE_COUNTRY` | Optional sourced settings. Blank or unknown omits national checks. `--country` overrides it. |
 | `CASEBRIDGE_SENTRY_DSN` | Optional Sentry DSN (needs `casebridge[sentry]`); unset disables error tracking |
 
 ## Architecture
@@ -414,17 +412,44 @@ transfer, CSV import),
 observability (structlog logging, health, Prometheus metrics), and a
 thin CLI with no domain rules. Details in `docs/architecture.md`.
 
+## Corrections and refunded gifts
+
+See [Reading a closed month](docs/period-reports.md) for worked figures,
+report dates and what can be recovered from older files.
+
+Use `grant-expense-correct ID --amount-cents AMOUNT --reason REASON` or
+`petty-transaction-correct ID --amount-cents AMOUNT --reason REASON`.
+Enter the new full amount. The replacement links to the previous row
+and keeps its purchase date. Its posting and the reversal both take
+effect today. Reusing the original ID follows the chain. A matching
+backdated repeat of a single void today links automatically. For an
+ambiguous repeat, use the correction command with the exact ID.
+
+A refund removes a gift from a draft. For a submitted or paid claim,
+check `report-gift-aid` for the claim reference and repayment due.
+Record each amount given back, or taken off the claim before it was
+paid, with
+`gift-aid-claim-return ID --amount-cents AMOUNT [--on YYYY-MM-DD]`.
+If the tax authority pays the claim in full all the same, record the
+full payment. The amount to give back stays on the claim.
+The morning list keeps the balance visible until it reaches zero.
+
+For staff travel, `--rate-cents-per-km` takes integer minor units
+per kilometre. Enter 45 for 0.45 in a two-place currency. Other
+costs follow the ordinary whole-unit money convention.
+
 ## Deploy
 
 A non-root container image with a healthcheck is provided:
 
-`CASEBRIDGE_COUNTRY` must be set to your country (health refuses to
-assume a default country; without it compose stops with that message
-and the healthcheck reports it instead of staying unhealthy silently):
+Health checks work with no country selected. The morning list and
+premises reports identify the checks they skipped under `omitted_limits`.
+Use `--country "United Kingdom"` only where its [sourced settings](docs/sources-and-settings.md)
+apply. The clinic currency is independent of that choice.
 
 ```bash
 docker compose build
-CASEBRIDGE_COUNTRY="United Kingdom" docker compose run --rm casebridge --actor "Ana Ruiz" report-summary
+docker compose run --rm casebridge --actor "Ana Ruiz" report-summary
 ```
 
 The database persists on the `casebridge-data` volume. Releases are

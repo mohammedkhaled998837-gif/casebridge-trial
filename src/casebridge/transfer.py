@@ -11,10 +11,11 @@ import os
 from pathlib import Path
 from typing import cast
 
-from . import helpers, settings, validation
+from . import helpers, history, settings, validation
 from .entries import Counts, Record
 from .errors import RuleError, ValidationError
 from .helpers_tables import TABLE_VERSIONS
+from .schema import UPGRADE_GIFT_AID
 from .store import SCHEMA_VERSION, Store
 from .transfer_tables import TABLE_COLUMNS
 
@@ -108,6 +109,9 @@ def _validate_bundle(bundle: object) -> Record:
             if not isinstance(row, dict):
                 raise ValidationError(f"tables.{table}[{index}] must be an object")
             validation.reject_unknown_fields(row, set(columns), f"tables.{table}[{index}]")
+            if bundle_version < 51 and table in ("grant_expenses", "petty_transactions"):
+                row.setdefault("posted_on", None)
+                row.setdefault("corrects_id", None)
             optional = set()
             if bundle_version in range(1, 50):
                 # Pre-v50 bundles predate the recorded invoice
@@ -277,6 +281,8 @@ def import_bundle(store: Store, actor: str, bundle: object) -> Record:
                     f"import requires an empty database; {table} already has {existing} row(s)"
                 )
         _check_value_types(conn, tables)
+        for index, change in enumerate(tables.get("status_changes", [])):
+            history.check_import(change["previous_values"], f"tables.status_changes[{index}]")
         counts: Counts = {}
         for table in TABLE_ORDER:
             columns = TABLE_COLUMNS[table]
@@ -287,6 +293,9 @@ def import_bundle(store: Store, actor: str, bundle: object) -> Record:
                     tuple(row[c] for c in columns),
                 )
             counts[table] = len(tables.get(table, []))
+        if validated["schema_version"] < 51:
+            for statement in UPGRADE_GIFT_AID:
+                conn.execute(statement)
         helpers.audit(conn, actor, "transfer.import", "persons", 0, f"rows={sum(counts.values())}")
     return {"counts": counts, "total_rows": sum(counts.values())}
 

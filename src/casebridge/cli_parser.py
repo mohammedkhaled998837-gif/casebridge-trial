@@ -32,7 +32,7 @@ def build_parser(currency: str = "") -> argparse.ArgumentParser:
         "--country",
         default=os.environ.get("CASEBRIDGE_COUNTRY", ""),
         help="named country setting for premises limits (rota rest, water, air, "
-        "fuel bund); required for those commands, e.g. 'United Kingdom'; "
+        "fuel bund). Unsupported or blank omits those checks. Example: 'United Kingdom'; "
         "defaults to $CASEBRIDGE_COUNTRY",
     )
     parser.add_argument(

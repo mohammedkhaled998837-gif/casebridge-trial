@@ -11,7 +11,7 @@ serve every equipment round.
 from datetime import date, timedelta
 from typing import Any
 
-from . import entries, helpers, validation
+from . import entries, helpers, history, national, validation
 from .equipment_common import EquipmentSpec
 from .equipment_hooks import Flags, LifecycleHooks, Values, run_pass_checks, sound_holds
 from .errors import RuleError, StateError, ValidationError
@@ -67,6 +67,7 @@ def detail(
 ) -> entries.Record:
     day = as_of or date.today()
     item = helpers.row_dict(helpers.get_row(conn, spec.table, item_id))
+    history.restore(conn, spec.table, item, day)
     if hooks is not None and hooks.derived_early is not None:
         hooks.derived_early(item)
     if hooks is not None and hooks.derived_early_day is not None:
@@ -80,8 +81,9 @@ def detail(
     ]
     latest_row = conn.execute(
         f"SELECT {', '.join(latest_columns)} FROM {spec.test_table} "
-        f"WHERE {spec.id_arg} = ? ORDER BY {spec.on_field} DESC, id DESC LIMIT 1",
-        (item_id,),
+        f"WHERE {spec.id_arg} = ? AND {spec.on_field} <= ? "
+        f"ORDER BY {spec.on_field} DESC, id DESC LIMIT 1",
+        (item_id, day.isoformat()),
     ).fetchone()
     latest = helpers.row_dict(latest_row) if latest_row else None
     if hooks is not None and hooks.derived_pre_due is not None:
@@ -134,7 +136,9 @@ def detail(
             item[key] = bool(latest and active and (not int(latest[column])))
     item[f"{spec.noun}s"] = int(
         conn.execute(
-            f"SELECT COUNT(*) FROM {spec.test_table} WHERE {spec.id_arg} = ?", (item_id,)
+            f"SELECT COUNT(*) FROM {spec.test_table} WHERE {spec.id_arg} = ? "
+            f"AND {spec.on_field} <= ?",
+            (item_id, day.isoformat()),
         ).fetchone()[0]
     )
     if hooks is not None and hooks.derived_late is not None:
@@ -166,6 +170,8 @@ def add(
         ),
     )
     _required(name, kwargs, ("code",))
+    if spec.table == "water_heaters" and kwargs.get("min_stored_temp_c") is None:
+        kwargs["min_stored_temp_c"] = national.storage_minimum()
     actor = helpers.require_actor(actor)
     code = validation.require_text(kwargs["code"], "code", max_len=60).upper()
     choices = dict(spec.text_choices)
@@ -412,6 +418,7 @@ def record(
             f"INSERT INTO {spec.test_table} ({', '.join(columns)}) VALUES ({placeholders})", params
         )
         event_id = helpers.last_id(cur)
+        history.remember(conn, spec.table, row, day)
         if hooks is not None and hooks.post_insert is not None:
             if spec.record_updates_last:
                 conn.execute(

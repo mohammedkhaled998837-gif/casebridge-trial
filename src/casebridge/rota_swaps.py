@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Any
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, national, validation
 from .entries import Conn, Counts, OptText, Record, StrList
 from .errors import RuleError, StateError, ValidationError
 from .rota import _check_clash, _staff_name, period_detail, shift_detail
@@ -53,11 +53,15 @@ def request_swap(
         return swap_detail(conn, swap_id)
 
 
-def swap_detail(conn: Conn, swap_id: int) -> Record:
+def swap_detail(conn: Conn, swap_id: int, *, as_of: date | None = None) -> Record:
     swap = helpers.row_dict(helpers.get_row(conn, "rota_swaps", swap_id))
+    if as_of:
+        history.restore(conn, "rota_swaps", swap, as_of)
+        if swap["status"] == "requested":
+            swap["decision_note"] = ""
     swap["from_staff_name"] = _staff_name(conn, int(swap["from_staff_id"]))
     swap["to_staff_name"] = _staff_name(conn, int(swap["to_staff_id"]))
-    swap["shift"] = shift_detail(conn, int(swap["shift_id"]))
+    swap["shift"] = shift_detail(conn, int(swap["shift_id"]), as_of=as_of)
     return swap
 
 
@@ -97,9 +101,11 @@ def decide_swap(
                 int(shift["start_minute"]),
                 int(shift["end_minute"]),
             )
+            history.remember(conn, "rota_shifts", shift, day)
             helpers.update_fields(
                 conn, "rota_shifts", int(swap["shift_id"]), staff_id=int(swap["to_staff_id"])
             )
+        history.remember(conn, "rota_swaps", swap, day)
         helpers.update_fields(
             conn,
             "rota_swaps",
@@ -116,6 +122,7 @@ def decide_swap(
 def _cancel_swap_body(conn: Conn, swap: Record, swap_id: int) -> tuple[Record, str]:
     if swap["status"] != "requested":
         raise StateError(f"swap {swap_id} is {swap['status']}; cannot cancel")
+    history.remember(conn, "rota_swaps", swap)
     return {"status": "cancelled"}, ""
 
 
@@ -148,16 +155,15 @@ def list_shifts(
         params.append(period_id)
     if staff_id is not None:
         helpers.get_row(store.conn, "staff", staff_id)
-        clauses.append("staff_id = ?")
-        params.append(staff_id)
-    if status:
-        clauses.append("status = ?")
-        params.append(status)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = store.conn.execute(
         f"SELECT id FROM rota_shifts {where} ORDER BY shift_date, start_minute, id", params
     ).fetchall()
-    shifts = [shift_detail(store.conn, int(r["id"])) for r in rows]
+    shifts = [shift_detail(store.conn, int(r["id"]), as_of=day) for r in rows]
+    if staff_id is not None:
+        shifts = [s for s in shifts if s["staff_id"] == staff_id]
+    if status is not None:
+        shifts = [s for s in shifts if s["status"] == status]
     for shift in shifts:
         shift["days_until"] = (date.fromisoformat(str(shift["shift_date"])) - day).days
     return shifts
@@ -165,7 +171,7 @@ def list_shifts(
 
 def _rota_report_body(store: Store, day: date) -> Record:
     periods = [
-        period_detail(store.conn, int(r["id"]))
+        period_detail(store.conn, int(r["id"]), as_of=day)
         for r in store.conn.execute("SELECT id FROM rota_periods ORDER BY starts_on, id").fetchall()
     ]
     published = [p for p in periods if p["status"] == "published"]
@@ -175,12 +181,14 @@ def _rota_report_body(store: Store, day: date) -> Record:
         p for p in periods if p["status"] == "draft" and str(p["starts_on"]) <= day.isoformat()
     ]
     gap_periods = [p for p in published if p["gap_days"]]
-    pending_swaps = [
-        swap_detail(store.conn, int(r["id"]))
-        for r in store.conn.execute(
-            "SELECT id FROM rota_swaps WHERE status = 'requested' ORDER BY id"
-        ).fetchall()
-    ]
+    pending_swaps = []
+    for row in store.conn.execute(
+        "SELECT id FROM rota_swaps WHERE substr(created_at,1,10) <= ? ORDER BY id",
+        (day.isoformat(),),
+    ).fetchall():
+        swap = swap_detail(store.conn, int(row["id"]), as_of=day)
+        if swap["status"] == "requested":
+            pending_swaps.append(swap)
     minutes_by_staff: Counts = {}
     for period in current:
         for shift in period["shifts"]:
@@ -191,6 +199,7 @@ def _rota_report_body(store: Store, day: date) -> Record:
                 )
     return {
         "as_of": day.isoformat(),
+        **national.notice("report-rota"),
         "periods": periods,
         "current_periods": current,
         "upcoming_periods": upcoming,
@@ -199,6 +208,7 @@ def _rota_report_body(store: Store, day: date) -> Record:
         "pending_swaps": pending_swaps,
         "current_minutes_by_staff": minutes_by_staff,
         "totals": {
+            **national.notice("report-rota"),
             "periods": len(periods),
             "published": len(published),
             "current": len(current),

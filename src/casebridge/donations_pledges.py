@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .donations import donation_detail, donor_detail, list_appeals, received_donations_as_of
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -28,6 +28,7 @@ def thank_donation(
             raise StateError(f"donation {donation_id} was already thanked")
         if day < date.fromisoformat(str(donation["received_on"])):
             raise ValidationError("thank date cannot precede the received date")
+        history.remember(conn, "donations", donation, day)
         helpers.update_audited(
             conn,
             actor,
@@ -66,11 +67,6 @@ def list_donations(
         ),
         detail_kwargs={"thank_target_days": thank_target_days},
     )
-    if as_of is not None:
-        # As of a day, a donation received after it does not exist
-        # yet: December money is never in November's list or report.
-        day = validation.parse_date(as_of, "as_of")
-        rows = [r for r in rows if str(r["received_on"]) <= day.isoformat()]
     return rows
 
 
@@ -79,6 +75,7 @@ def pledge_detail(
 ) -> entries.Record:
     pledge = helpers.row_dict(helpers.get_row(conn, "donation_pledges", pledge_id))
     day = as_of or date.today()
+    history.restore(conn, "donation_pledges", pledge, day)
     pledge["paid_cents"] = received_donations_as_of(conn, "pledge_id", pledge_id, day)[0]
     pledge["overdue"] = bool(
         pledge["status"] == "active" and date.fromisoformat(str(pledge["next_due_on"])) < day
@@ -154,6 +151,7 @@ def transition_pledge(
             raise StateError(
                 f"pledge {pledge_id} is {pledge['status']}; cannot move to {to_status}"
             )
+        history.remember(conn, "donation_pledges", pledge)
         conn.execute(
             "UPDATE donation_pledges SET status = ?,"
             " note = CASE WHEN ? != '' THEN ? ELSE note END, updated_at = ? WHERE id = ?",
@@ -244,20 +242,7 @@ def donations_report(
     donations = list_donations(store, as_of=day, thank_target_days=thank_target_days)
     pledges = list_pledges(store, as_of=day)
 
-    # Status as of the report day: a refund dated after it had not
-    # happened yet, so that gift still counted as received then;
-    # the refund itself belongs to its own month.
-    def _refunded_by(d: entries.Record) -> bool:
-        refunded_on = d.get("refunded_on")
-        return d["status"] == "refunded" and (
-            refunded_on is None or str(refunded_on) <= day.isoformat()
-        )
-
-    received = [
-        d
-        for d in donations
-        if d["status"] == "received" or (d["status"] == "refunded" and not _refunded_by(d))
-    ]
+    received = [d for d in donations if d["status"] == "received"]
     by_restriction: entries.Counts = {}
     by_method: entries.Counts = {}
     for donation in received:
@@ -278,7 +263,9 @@ def donations_report(
             "pending_cents": sum(
                 int(d["amount_cents"]) for d in donations if d["status"] == "pending"
             ),
-            "refunded_cents": sum(int(d["amount_cents"]) for d in donations if _refunded_by(d)),
+            "refunded_cents": sum(
+                int(d["amount_cents"]) for d in donations if d["status"] == "refunded"
+            ),
             "anonymous_cents": sum(
                 int(d["amount_cents"]) for d in received if d["donor_id"] is None
             ),

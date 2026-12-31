@@ -11,7 +11,7 @@ assumed. Descriptions and payees stay out of CSV register exports.
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .errors import RuleError, StateError, ValidationError
 from .settings import UserChoiceSettings
 from .store import Store
@@ -125,6 +125,7 @@ def disbursement_detail(
 ) -> entries.Record:
     item = helpers.row_dict(helpers.get_row(conn, "matter_disbursements", disbursement_id))
     day = as_of or date.today()
+    history.restore(conn, "matter_disbursements", item, day)
     _present_movements_as_of(conn, item, day)
     helpers.present_payment_as_of(item, day, undecided_status="requested")
     item["outstanding_cents"] = (
@@ -416,6 +417,7 @@ def reverse_disbursement_decision(
         # decided_on and the approver stay: the reversal is its own
         # dated movement, so a report for the decision month still
         # shows the decision that stood then.
+        history.remember(conn, "matter_disbursements", item, day)
         helpers.update_fields(
             conn,
             "matter_disbursements",
@@ -451,6 +453,7 @@ def reverse_disbursement_payment(
             raise ValidationError("reversal date cannot precede the payment date")
         # paid_on stays: the reversal is its own dated movement, so
         # a report for the payment month still shows it paid.
+        history.remember(conn, "matter_disbursements", item, day)
         helpers.update_fields(
             conn,
             "matter_disbursements",

@@ -9,7 +9,7 @@ discrepancies instead of being quietly written off.
 import re
 from datetime import date, timedelta
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
@@ -51,6 +51,7 @@ def asset_detail(
 ) -> entries.Record:
     asset = helpers.row_dict(helpers.get_row(conn, "assets", asset_id))
     day = as_of or date.today()
+    history.restore(conn, "assets", asset, day)
     live = asset["status"] != "disposed"
     service_due = asset["service_due_on"]
     asset["service_overdue"] = bool(
@@ -67,7 +68,11 @@ def asset_detail(
         live and warranty and day <= date.fromisoformat(str(warranty)) <= day + timedelta(days=30)
     )
     if with_events:
-        asset["events"] = helpers.child_rows(conn, "asset_events|asset_id|event_on, id", asset_id)
+        asset["events"] = [
+            event
+            for event in helpers.child_rows(conn, "asset_events|asset_id|event_on, id", asset_id)
+            if event["event_on"] <= day.isoformat()
+        ]
     return asset
 
 
@@ -152,8 +157,11 @@ def assign_asset(
     validation.require_not_future(day, "on")
     location = validation.optional_text(location, "location", max_len=200)
     with store.write() as conn:
-        helpers.fetch_status(conn, "assets", asset_id, "in_stock", "asset", "; cannot assign")
+        asset = helpers.fetch_status(
+            conn, "assets", asset_id, "in_stock", "asset", "; cannot assign"
+        )
         helpers.active_staff(conn, staff_id)
+        history.remember(conn, "assets", asset, day)
         helpers.update_fields(
             conn,
             "assets",
@@ -196,6 +204,7 @@ def return_asset(
             conn, "assets", asset_id, "assigned", "asset", "; cannot return"
         )
         previous = asset["custodian_staff_id"]
+        history.remember(conn, "assets", asset, day)
         helpers.update_fields(
             conn,
             "assets",
@@ -264,6 +273,7 @@ def transition_asset(
             to_status, "found" if asset["status"] == "lost" else "repair_completed"
         )
         clear_custodian = to_status in ("in_stock", "disposed")
+        history.remember(conn, "assets", asset, day)
         conn.execute(
             "UPDATE assets SET status = ?,"
             " custodian_staff_id = CASE WHEN ? THEN NULL ELSE custodian_staff_id END,"
@@ -309,6 +319,7 @@ def record_service(
             conn, "assets", asset_id, "in_stock|in_repair|assigned", "asset", "; cannot service"
         )
         new_status = "in_stock" if asset["status"] == "in_repair" else str(asset["status"])
+        history.remember(conn, "assets", asset, day)
         helpers.update_fields(
             conn,
             "assets",

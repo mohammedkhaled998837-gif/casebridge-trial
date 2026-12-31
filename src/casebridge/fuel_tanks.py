@@ -9,18 +9,21 @@ passing inspection returns it; a level at or below the stated
 reserve is reported as low fuel. Location and defects detail
 never appear in reports."""
 
+from . import national
 from .entries import Counts, OptRecord, Record, Row
 from .equipment_engine import OUTCOMES as OUTCOMES, STATUSES as STATUSES, LifecycleHooks, install
 from .equipment_specs_lightning_compressors import SPECS
 from .errors import ValidationError
-from .settings import UNITED_KINGDOM
 
 FUEL_TYPES = ("diesel", "kerosene", "petrol", "heating_oil", "lpg")
-BUND_RULE_PCT = UNITED_KINGDOM.oil_bund_percent  # named UK (England) setting
 
 
 def _derived_mid(item: Record) -> None:
-    required_bund = (int(item["capacity_litres"]) * BUND_RULE_PCT + 99) // 100
+    country = national.selected()
+    if country is None:
+        item.update(required_bund_litres=None, bund_adequate=None)
+        return
+    required_bund = (int(item["capacity_litres"]) * country.oil_bund_percent + 99) // 100
     item["required_bund_litres"] = required_bund
     item["bund_adequate"] = int(item["bund_capacity_litres"]) >= required_bund
 
@@ -65,7 +68,7 @@ install(
         buckets=(
             (
                 "bund_inadequate",
-                lambda e: not e["bund_adequate"] and e["status"] != "decommissioned",
+                lambda e: e["bund_adequate"] is False and e["status"] != "decommissioned",
             ),
             ("low_fuel", None),
             ("gauge_faulty", None),

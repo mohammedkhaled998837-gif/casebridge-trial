@@ -13,7 +13,7 @@ and proof references and return reasons never export or report.
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
@@ -24,20 +24,25 @@ STATUSES = ("prepared", "sent", "delivered", "returned", "lost", "cancelled")
 OPEN_STATUSES = ("prepared", "sent")
 
 
-def franking_balance_cents(conn: entries.Conn) -> int:
-    topped = conn.execute("SELECT COALESCE(SUM(amount_cents), 0) FROM franking_credits").fetchone()[
-        0
-    ]
-    spent = conn.execute(
-        "SELECT COALESCE(SUM(postage_cents), 0) FROM mail_dispatches"
-        " WHERE service = 'franked' AND status IN ('sent', 'delivered', 'returned', 'lost')"
-    ).fetchone()[0]
-    return int(topped) - int(spent)
+def franking_balance_cents(conn: entries.Conn, day: date | None = None) -> int:
+    end = (day or validation.today()).isoformat()
+    topped = helpers.sum_rows(
+        conn, "amount_cents", "franking_credits WHERE topped_up_on <= ?", (end,)
+    )
+    spent = helpers.sum_rows(
+        conn, "postage_cents", "mail_dispatches WHERE service='franked' AND sent_on <= ?", (end,)
+    )
+    return topped - spent
 
 
 def _dispatch_flags(
     conn: entries.Conn, dispatch: entries.Record, day: date, dispatch_id: int
 ) -> None:
+    history.restore(conn, "mail_dispatches", dispatch, day)
+    if dispatch["sent_on"] and dispatch["sent_on"] > day.isoformat():
+        dispatch.update(status="prepared", sent_on=None, delivered_on=None)
+    elif dispatch["delivered_on"] and dispatch["delivered_on"] > day.isoformat():
+        dispatch.update(status="sent", delivered_on=None)
     dispatch["delivery_overdue"] = bool(
         dispatch["status"] == "sent"
         and dispatch["expected_delivery_on"]
@@ -178,12 +183,15 @@ def send_dispatch(
             if postage_cents is not None
             else helpers.row_int(dispatch, "postage_cents")
         )
-        if dispatch["service"] == "franked" and postage > franking_balance_cents(conn):
-            raise RuleError("franking balance is too low for this postage")
+        if dispatch["service"] == "franked" and postage > min(
+            franking_balance_cents(conn), franking_balance_cents(conn, day)
+        ):
+            raise RuleError("franking balance is too low for this postage. Use franking-top-up")
         if dispatch["expected_delivery_on"] and helpers.row_text(
             dispatch, "expected_delivery_on"
         ) < (day.isoformat()):
             raise ValidationError("expected_delivery_on is before the sent date")
+        history.remember(conn, "mail_dispatches", dispatch, day)
         conn.execute(
             "UPDATE mail_dispatches SET status = 'sent', sent_by_staff_id = ?,"
             " sent_on = ?, tracking_ref = ?, proof_ref = ?, postage_cents = ?,"
@@ -218,6 +226,7 @@ def record_outcome(
             raise StateError(f"mail dispatch {dispatch_id} is {dispatch['status']}")
         if dispatch["sent_on"] and day.isoformat() < helpers.row_text(dispatch, "sent_on"):
             raise ValidationError("outcome date cannot be before sent_on")
+        history.remember(conn, "mail_dispatches", dispatch, day)
         conn.execute(
             "UPDATE mail_dispatches SET status = ?, delivered_on = ?,"
             " return_reason = ?, updated_at = ? WHERE id = ?",
@@ -238,6 +247,7 @@ def _cancel_dispatch_body(
 ) -> tuple[entries.Record, str]:
     if dispatch["status"] != "prepared":
         raise StateError(f"mail dispatch {dispatch_id} is {dispatch['status']}")
+    history.remember(conn, "mail_dispatches", dispatch)
     return {"status": "cancelled", "return_reason": reason}, ""
 
 
@@ -276,7 +286,7 @@ def _post_report_body(store: Store, day: date) -> entries.Record:
         "dispatches": rows,
         "delivery_overdue": helpers.flagged(rows, "delivery_overdue"),
         "by_service": by_service,
-        "franking_balance_cents": franking_balance_cents(store.conn),
+        "franking_balance_cents": franking_balance_cents(store.conn, day),
         "totals": {
             "dispatches": len(rows),
             "prepared": helpers.status_count(rows, "prepared"),

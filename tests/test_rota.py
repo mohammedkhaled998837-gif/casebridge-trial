@@ -67,7 +67,7 @@ def test_period_validation_and_overlap(clinic):
     assert other_team["team"] == "outreach"
 
 
-def test_shift_rules_overlap_rest_and_bounds(clinic):
+def test_shift_rules_overlap_rest_and_bounds(clinic, uk_limits):
     store = clinic["store"]
     period = _period(store, ends="2026-01-07")
     attorney = clinic["attorney"]["id"]
@@ -175,7 +175,8 @@ def test_swap_rejected_keeps_holder_and_cancel(clinic):
     assert rota.cancel_swap(store, ACTOR, swap2["id"])["status"] == "cancelled"
 
 
-def test_cancel_published_shift_needs_reason_and_close(clinic):
+def test_cancel_published_shift_needs_reason_and_close(clinic, desk_on):
+    desk_on("2026-01-05")
     store = clinic["store"]
     period = _published(clinic)
     shift_id = rota.list_shifts(store, period_id=period["id"])[0]["id"]
@@ -186,7 +187,9 @@ def test_cancel_published_shift_needs_reason_and_close(clinic):
     report = rota.rota_report(store, as_of="2026-01-05")
     assert report["totals"]["gap_days"] == 1
     assert report["current_minutes_by_staff"] == {"Ana Ruiz": 480}
+    desk_on("2026-01-07")
     closed = rota.transition_period(store, ACTOR, period["id"], to_status="closed", on="2026-01-07")
+    assert rota.rota_report(store, as_of="2026-01-05") == report
     assert closed["status"] == "closed"
     assert all(s["status"] in ("cancelled", "completed") for s in closed["shifts"])
 

@@ -11,7 +11,7 @@ simply recorded minutes beyond it.
 
 from datetime import date, timedelta
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, validation
 from .audit_tail import audited
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
@@ -31,11 +31,26 @@ def _week_start(value: object) -> date:
     return day
 
 
-def timesheet_detail(conn: helpers.Conn, timesheet_id: int) -> helpers.Record:
+def timesheet_detail(
+    conn: helpers.Conn, timesheet_id: int, *, as_of: date | None = None
+) -> helpers.Record:
     sheet = helpers.row_dict(helpers.get_row(conn, "timesheets", timesheet_id))
     entries = helpers.select_rows(
         conn, "time_entries WHERE timesheet_id = ? ORDER BY work_date, id", (timesheet_id,)
     )
+    if as_of is not None:
+        history.restore(conn, "timesheets", sheet, as_of)
+        entries = [e for e in entries if e["work_date"] <= as_of.isoformat()]
+        for key, status in (
+            ("locked_on", "approved"),
+            ("decided_on", "submitted"),
+            ("submitted_on", "draft"),
+        ):
+            if sheet[key] and sheet[key] > as_of.isoformat():
+                sheet.update(status=status)
+                sheet[key] = None
+        if sheet["status"] in ("draft", "submitted"):
+            sheet.update(decided_by_staff_id=None, decision_note="")
     sheet["entries"] = entries
     total = helpers.field_sum(entries, "minutes")
     sheet["total_minutes"] = total
@@ -182,6 +197,7 @@ def submit_timesheet(
             raise RuleError("an empty timesheet cannot be submitted")
         if day < helpers.row_date(sheet, "week_start_on"):
             raise ValidationError("submission date cannot precede the week")
+        history.remember(conn, "timesheets", sheet, day)
         helpers.update_fields(
             conn,
             "timesheets",
@@ -340,7 +356,13 @@ def timesheets_report(
         week = _week_start(week_start_on)
     else:
         week = day - timedelta(days=day.weekday())
-    sheets = list_timesheets(store, week_start_on=week)
+    sheets = [
+        timesheet_detail(store.conn, row["id"], as_of=day)
+        for row in store.conn.execute(
+            "SELECT id FROM timesheets WHERE week_start_on = ? ORDER BY staff_id,id",
+            (week.isoformat(),),
+        )
+    ]
     active_staff_value = helpers.rows_dict(
         store.conn.execute(
             "SELECT id, name, role FROM staff WHERE active = 1 ORDER BY id"
@@ -354,15 +376,15 @@ def timesheets_report(
     for sheet in approved:
         for category, minutes in sheet["minutes_by_category"].items():
             by_category[category] = by_category.get(category, 0) + int(minutes)
-    matter_minutes = helpers.rows_dict(
-        store.conn.execute(
-            "SELECT e.matter_id AS matter_id, SUM(e.minutes) AS minutes FROM time_entries e"
-            " JOIN timesheets t ON t.id = e.timesheet_id"
-            " WHERE t.week_start_on = ? AND t.status IN ('approved', 'locked')"
-            " AND e.matter_id IS NOT NULL GROUP BY e.matter_id ORDER BY minutes DESC",
-            (week.isoformat(),),
-        ).fetchall()
-    )
+    totals: dict[int, int] = {}
+    for sheet in approved:
+        for entry in sheet["entries"]:
+            matter = entry["matter_id"]
+            if matter is not None:
+                totals[matter] = totals.get(matter, 0) + entry["minutes"]
+    matter_minutes = [
+        {"matter_id": k, "minutes": v} for k, v in sorted(totals.items(), key=lambda pair: -pair[1])
+    ]
     return {
         "week_start_on": week.isoformat(),
         "week_end_on": (week + timedelta(days=6)).isoformat(),

@@ -62,7 +62,7 @@ def _seed_outreach_governance(clinic):
 def test_v6_round_trip(clinic, tmp_path):
     _seed_outreach_governance(clinic)
     bundle = transfer.export_bundle(clinic["store"])
-    assert bundle["schema_version"] == 50
+    assert bundle["schema_version"] == 51
     target = Store(tmp_path / "imported.db")
     try:
         result = transfer.import_bundle(target, ACTOR, copy.deepcopy(bundle))

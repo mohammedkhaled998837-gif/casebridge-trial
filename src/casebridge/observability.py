@@ -13,7 +13,7 @@ format for scraping by standard monitoring.
 import os
 from collections.abc import Callable
 
-from . import __version__, errortracking
+from . import __version__, errortracking, national
 from .entries import Conn, Counts, OptText, Record, StrList
 from .equipment_common import counts as equipment_counts
 from .equipment_specs import EQUIPMENT_SPECS
@@ -160,6 +160,9 @@ def health(store: Store) -> Record:
     round_counts: Counts = {}
     for count_fn in _ROUND_COUNT_FNS:
         round_counts.update(count_fn(conn))
+    if national.selected() is None:
+        round_counts.pop("fuel_tank_bund_inadequate", None)
+        round_counts.pop("air_poor_latest", None)
     is_memory = str(store.path) == ":memory:"
     file_mode: OptText = None
     mode_value: int | None = None
@@ -199,6 +202,7 @@ def health(store: Store) -> Record:
         "counts": counts,
         **base_counts,
         **round_counts,
+        **({"omitted_limits": national.omissions("health")} if national.selected() is None else {}),
         "problems": problems,
     }
 

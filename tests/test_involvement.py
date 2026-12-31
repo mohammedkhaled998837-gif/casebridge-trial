@@ -178,6 +178,12 @@ def test_expenses_receipt_threshold_and_payment(clinic):
         store, ACTOR, claim["id"], to_status="paid", on="2026-02-04"
     )
     assert paid["paid_on"] == "2026-02-04"
+    for day, state in (("01", None), ("02", "submitted"), ("03", "approved"), ("04", "paid")):
+        report = involvement_actions.involvement_report(
+            store, as_of=f"2026-02-{day}", unanswered_target_days=30
+        )
+        expenses = report["panels"][0]["expenses_by_status"]
+        assert expenses == ({state: {"count": 1, "total_cents": 5000}} if state else {})
     assert panel["status"] == "forming"
 
 

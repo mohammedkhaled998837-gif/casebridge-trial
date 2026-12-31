@@ -15,6 +15,29 @@ from .equipment_specs import EQUIPMENT_SPECS
 from .table_registry import DECLARED_TABLES, TABLE_MODULES
 from .table_spec import migrations
 
+# Old claims contain a cumulative payment and its last known day. Preserve
+# that evidence before a further instalment overwrites it. Release only
+# draft items with a recorded refund, retaining the former membership.
+UPGRADE_GIFT_AID = (
+    "INSERT INTO gift_aid_movements (claim_id, kind, amount_cents, moved_on, created_at) "
+    "SELECT id, 'payment', paid_cents, paid_on, updated_at FROM gift_aid_claims c "
+    "WHERE paid_cents > 0 AND paid_on IS NOT NULL AND NOT EXISTS "
+    "(SELECT 1 FROM gift_aid_movements WHERE claim_id=c.id AND kind='payment')",
+    "INSERT INTO gift_aid_movements "
+    "(claim_id, donation_id, kind, amount_cents, moved_on, created_at) "
+    "SELECT i.claim_id, i.donation_id, 'removed', i.amount_cents, d.refunded_on, d.updated_at "
+    "FROM gift_aid_claim_items i JOIN gift_aid_claims c ON c.id=i.claim_id "
+    "JOIN donations d ON d.id=i.donation_id WHERE c.status='draft' "
+    "AND d.status='refunded' AND d.refunded_on IS NOT NULL",
+    "DELETE FROM gift_aid_claim_items WHERE (claim_id, donation_id) IN "
+    "(SELECT claim_id, donation_id FROM gift_aid_movements WHERE kind='removed')",
+    "UPDATE gift_aid_claims SET (donation_count, donation_total_cents, reclaim_total_cents) = "
+    "(SELECT COUNT(*), COALESCE(SUM(amount_cents),0), COALESCE(SUM(reclaim_cents),0) "
+    "FROM gift_aid_claim_items WHERE claim_id=gift_aid_claims.id) "
+    "WHERE status='draft' AND id IN "
+    "(SELECT claim_id FROM gift_aid_movements WHERE kind='removed')",
+)
+
 _ERA_SOURCES = (
     ("schema_early", "MIGRATIONS_1_3"),
     ("schema_late", "MIGRATIONS_4_5"),
@@ -162,5 +185,29 @@ MIGRATIONS: dict[int, list[str]] = {
         "ALTER TABLE supplier_invoices ADD COLUMN disputed_on TEXT",
         "ALTER TABLE supplier_invoices ADD COLUMN dispute_returned_on TEXT",
         "ALTER TABLE purchase_orders ADD COLUMN cancelled_on TEXT",
+    ],
+    # Corrections retain their purchase date. Only replacements have a
+    # separate posting date and a link to the row they supersede.
+    51: [
+        *(
+            statement
+            for table in ("grant_expenses", "petty_transactions")
+            for statement in (
+                f"ALTER TABLE {table} ADD COLUMN posted_on TEXT",
+                f"ALTER TABLE {table} ADD COLUMN corrects_id INTEGER REFERENCES {table}(id)",
+                f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{table}_corrects ON {table}(corrects_id)",
+            )
+        ),
+        "CREATE TABLE IF NOT EXISTS gift_aid_movements ("
+        "id INTEGER PRIMARY KEY, claim_id INTEGER NOT NULL REFERENCES gift_aid_claims(id), "
+        "donation_id INTEGER REFERENCES donations(id), kind TEXT NOT NULL, "
+        "amount_cents INTEGER NOT NULL, moved_on TEXT NOT NULL, created_at TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_aid_movements ON gift_aid_movements(claim_id, moved_on)",
+        *UPGRADE_GIFT_AID,
+        "CREATE TABLE IF NOT EXISTS status_changes ("
+        "id INTEGER PRIMARY KEY, register TEXT NOT NULL, row_id INTEGER NOT NULL, "
+        "previous_values TEXT NOT NULL, changed_on TEXT NOT NULL, created_at TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_status_changes "
+        "ON status_changes(register, row_id, changed_on)",
     ],
 }

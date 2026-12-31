@@ -36,7 +36,7 @@ def test_grant_expense_void_day_arrives_at_v47_not_v4(clinic):
 
     store = clinic["store"]
     columns = [row[1] for row in store.conn.execute("PRAGMA table_info(grant_expenses)")]
-    assert columns[-2:] == ["created_at", "voided_on"]
+    assert columns[-4:] == ["created_at", "voided_on", "posted_on", "corrects_id"]
 
 
 def _build_old_database(path, version):
@@ -138,8 +138,8 @@ def test_v46_upgrade_and_fresh_database_end_with_same_columns(tmp_path):
         # Same columns, same order, every table.
         assert upgraded_columns == fresh_columns
     # Each late column sits where its ALTER put it: at the end.
-    assert fresh_columns["grant_expenses"][-1] == "voided_on"
-    assert fresh_columns["petty_transactions"][-1] == "voided_on"
+    for register in ("grant_expenses", "petty_transactions"):
+        assert fresh_columns[register][-3:] == ["voided_on", "posted_on", "corrects_id"]
     assert fresh_columns["matter_disbursements"][-2:] == [
         "decision_reversed_on",
         "reversed_decision",
@@ -226,7 +226,7 @@ def test_v43_and_v46_databases_with_data_upgrade_without_loss(tmp_path):
             conn.close()
         upgraded = Store(path)
         try:
-            assert upgraded.conn.execute("PRAGMA user_version").fetchone()[0] == 50
+            assert upgraded.conn.execute("PRAGMA user_version").fetchone()[0] == 51
             donation = upgraded.conn.execute(
                 "SELECT amount_cents, received_on, refunded_on FROM donations WHERE id = 1"
             ).fetchone()
@@ -257,7 +257,7 @@ def test_v43_and_v46_databases_with_data_upgrade_without_loss(tmp_path):
             upgraded.close()
 
 
-def test_health_states_where_file_access_comes_from(clinic):
+def test_health_states_where_file_access_comes_from(clinic, uk_limits):
     result = observability.health(clinic["store"])
     assert result["status"] == "ok"
     assert result["database_permissions"]

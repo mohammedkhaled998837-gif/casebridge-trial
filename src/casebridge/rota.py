@@ -11,10 +11,9 @@ it never calculates pay, overtime or leave.
 
 from datetime import date, timedelta
 
-from . import helpers, validation
+from . import helpers, history, national, validation
 from .entries import Conn, Counts, Record
 from .errors import RuleError, StateError, ValidationError
-from .settings import UNITED_KINGDOM
 from .store import Store
 
 PERIOD_STATUSES = ("draft", "published", "closed", "cancelled")
@@ -22,7 +21,6 @@ SHIFT_KINDS = ("duty", "on_call", "clinic", "intake", "admin")
 SHIFT_STATUSES = ("assigned", "cancelled", "completed")
 SWAP_STATUSES = ("requested", "approved", "rejected", "cancelled")
 APPROVER_ROLES = validation.LEAD_ROLES
-MIN_REST_MINUTES = UNITED_KINGDOM.daily_rest_minutes  # named UK setting, see settings.py
 TRANSITIONS = {
     "draft": ("published", "cancelled"),
     "published": ("closed", "cancelled"),
@@ -35,12 +33,16 @@ def _staff_name(conn: Conn, staff_id: int) -> str:
     return str(helpers.get_row(conn, "staff", staff_id)["name"])
 
 
-def period_detail(conn: Conn, period_id: int) -> Record:
+def period_detail(conn: Conn, period_id: int, *, as_of: date | None = None) -> Record:
     period = helpers.row_dict(helpers.get_row(conn, "rota_periods", period_id))
     shifts = helpers.select_rows(
         conn, "rota_shifts WHERE period_id = ? ORDER BY shift_date, start_minute, id", (period_id,)
     )
+    if as_of:
+        history.restore(conn, "rota_periods", period, as_of)
     for shift in shifts:
+        if as_of:
+            history.restore(conn, "rota_shifts", shift, as_of)
         shift.update(
             staff_name=_staff_name(conn, int(shift["staff_id"])),
             duration_minutes=int(shift["end_minute"]) - int(shift["start_minute"]),
@@ -143,6 +145,12 @@ def transition_period(
         current = str(period["status"])
         if to_status not in TRANSITIONS[current]:
             raise StateError(f"rota period {period_id} is {current}; cannot become {to_status}")
+        history.remember(conn, "rota_periods", period, day)
+        if to_status != "published":
+            for shift in conn.execute(
+                "SELECT * FROM rota_shifts WHERE period_id=? AND status='assigned'", (period_id,)
+            ).fetchall():
+                _remember_shift(conn, shift, day)
         if to_status == "published":
             live = helpers.row_count(
                 conn, "rota_shifts WHERE period_id = ? AND status != 'cancelled'", (period_id,)
@@ -225,9 +233,10 @@ def _check_clash(
                 f"{start}-{end} (shift {row['id']})"
             )
         gap = max(new_start - other_end, other_start - new_end)
-        if gap < MIN_REST_MINUTES:
+        country = national.selected()
+        if country is not None and gap < country.daily_rest_minutes:
             raise RuleError(
-                f"staff {staff_id} would have under {MIN_REST_MINUTES // 60} hours rest"
+                f"staff {staff_id} would have under {country.daily_rest_minutes // 60} hours rest"
                 f" around shift {row['id']}"
             )
 
@@ -275,13 +284,25 @@ def add_shift(
         return shift_detail(conn, shift_id)
 
 
-def shift_detail(conn: Conn, shift_id: int) -> Record:
+def _remember_shift(conn: Conn, shift: helpers.Row, day: date) -> None:
+    history.remember(conn, "rota_shifts", shift, day)
+    for swap in conn.execute(
+        "SELECT * FROM rota_swaps WHERE shift_id=? AND status='requested'", (shift["id"],)
+    ).fetchall():
+        history.remember(conn, "rota_swaps", swap, day)
+
+
+def shift_detail(conn: Conn, shift_id: int, *, as_of: date | None = None) -> Record:
     shift = helpers.row_dict(helpers.get_row(conn, "rota_shifts", shift_id))
+    if as_of:
+        history.restore(conn, "rota_shifts", shift, as_of)
     shift.update(
         staff_name=_staff_name(conn, int(shift["staff_id"])),
         duration_minutes=int(shift["end_minute"]) - int(shift["start_minute"]),
     )
-    period = helpers.get_row(conn, "rota_periods", int(shift["period_id"]))
+    period = helpers.fetch_dict(conn, "rota_periods", int(shift["period_id"]))
+    if as_of:
+        history.restore(conn, "rota_periods", period, as_of)
     shift.update(period_code=str(period["code"]), period_status=str(period["status"]))
     return shift
 
@@ -298,6 +319,7 @@ def cancel_shift(store: Store, actor: str, shift_id: int, *, reason: str = "") -
             raise ValidationError("cancelling a published shift requires a reason")
         if period["status"] not in ("draft", "published"):
             raise StateError(f"rota period is {period['status']}; shifts are frozen")
+        _remember_shift(conn, shift, validation.today())
         helpers.update_fields(
             conn,
             "rota_shifts",

@@ -16,7 +16,7 @@ from typing import Any, TypeVar, overload
 from .errors import ValidationError
 from .schema import MIGRATIONS
 
-SCHEMA_VERSION = 50
+SCHEMA_VERSION = 51
 
 # SQLite integers are signed 64-bit. A pasted record number with
 # extra digits overflows the bind and leaks as a raw OverflowError:

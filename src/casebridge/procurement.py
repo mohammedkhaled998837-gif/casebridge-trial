@@ -8,7 +8,7 @@ Purchase orders and invoices live in procurement_orders.
 
 from datetime import date, timedelta
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, validation
 from .audit_tail import audited
 from .entries import Conn, Record
 from .errors import RuleError, StateError, ValidationError
@@ -97,6 +97,7 @@ def transition_supplier(store: Store, actor: str, supplier_id: int, *, to_status
                     "supplier has open purchase orders or active contracts;"
                     " close those before ending the supplier"
                 )
+        history.remember(conn, "suppliers", supplier)
         helpers.update_fields(conn, "suppliers", supplier_id, status=to_status)
         return audited(
             conn, actor, "supplier.transition", "suppliers", supplier_id, supplier_detail, to_status
@@ -116,6 +117,13 @@ list_suppliers = listing.detail_lister(
 def contract_detail(conn: Conn, contract_id: int, *, as_of: date | None = None) -> Record:
     contract = helpers.row_dict(helpers.get_row(conn, "supplier_contracts", contract_id))
     day = as_of or date.today()
+    history.restore(conn, "supplier_contracts", contract, day)
+    if contract["ended_on"] and contract["ended_on"] > day.isoformat():
+        contract.update(
+            status="notice_given" if contract["notice_given_on"] else "active", ended_on=None
+        )
+    if contract["notice_given_on"] and contract["notice_given_on"] > day.isoformat():
+        contract.update(status="active", notice_given_on=None)
     ends = date.fromisoformat(helpers.row_text(contract, "ends_on"))
     notice_deadline = ends - timedelta(days=int(contract["notice_days"]))
     contract["notice_deadline_on"] = notice_deadline.isoformat()
@@ -221,6 +229,7 @@ def transition_contract(
             and not note
         ):
             raise ValidationError("ending a contract early requires a note")
+        history.remember(conn, "supplier_contracts", contract, day)
         helpers.update_fields(
             conn,
             "supplier_contracts",
@@ -264,3 +273,41 @@ def contracts_report_rows(store: Store, day: date) -> Record:
         "ending_90d": [c for c in active if 0 <= int(c["days_to_end"]) <= 90],
         "annual_value_cents": sum(int(c["annual_value_cents"]) for c in active),
     }
+
+
+def _present_invoice_as_of(invoice: Record, day: date) -> None:
+    """Show the invoice as it stood on ``day`` (money case 11).
+
+    A closed month never changes: a dispute recorded in January
+    must not rewrite December's report, so each transition counts
+    from its own recorded day. Rows from before those days were
+    recorded keep NULL and present with their stored status; the
+    day is not invented.
+    """
+
+    def _day(field: str) -> date | None:
+        value = invoice.get(field)
+        return date.fromisoformat(str(value)) if value else None
+
+    approved_on = _day("approved_on")
+    disputed_on = _day("disputed_on")
+    returned_on = _day("dispute_returned_on")
+    paid_on = _day("paid_on")
+    if disputed_on and disputed_on <= day and (returned_on is None or day < returned_on):
+        invoice["status"] = "disputed"
+        invoice["paid_on"] = None
+    elif invoice["status"] == "disputed" and disputed_on and day < disputed_on:
+        invoice["status"] = "approved" if approved_on and approved_on <= day else "received"
+        invoice["dispute_note"] = ""
+    elif invoice["status"] == "paid" and paid_on and paid_on > day:
+        # Paid after the report day: on that day it was still approved
+        # and unpaid, and the payment belongs to its own month.
+        invoice["status"] = "approved"
+        invoice["paid_on"] = None
+    if approved_on and approved_on > day and invoice["status"] == "approved":
+        invoice["status"] = "received"
+        invoice["approved_by_staff_id"] = None
+        invoice["approved_on"] = None
+    if disputed_on and disputed_on > day:
+        invoice["disputed_on"] = None
+        invoice["dispute_returned_on"] = None

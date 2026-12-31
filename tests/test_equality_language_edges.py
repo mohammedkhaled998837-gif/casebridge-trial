@@ -48,7 +48,7 @@ def test_attention_surfaces_equality_language_items(clinic):
 def test_health_and_metrics_equality_language(clinic):
     store = clinic["store"]
     health = observability.health(store)
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51
     assert health["counts"]["equality_profiles"] == 0
     assert health["open_funder_packs"] == 0
     # Premises and volunteer overdue checks are separate counters.

@@ -98,3 +98,30 @@ def test_facilities_report(store):
     assert len(report["leases_ending_180d"]) == 0  # ends 2027-06-30, >180d away
     report = premises.facilities_report(store, as_of="2027-02-01")
     assert len(report["leases_ending_180d"]) == 1
+
+
+def test_completed_check_and_job_preserve_earlier_queue(store, desk_on):
+    desk_on("2026-11-30")
+    site = make_premises(store)
+    assert not premises.facilities_report(store)["overdue_jobs"]
+    check = premises.schedule_check(
+        store, ACTOR, premises_id=site["id"], kind="fire", due_on="2026-11-29"
+    )
+    job = premises.report_job(
+        store,
+        ACTOR,
+        premises_id=site["id"],
+        title="Leak",
+        reported_on="2026-11-20",
+        due_on="2026-11-28",
+    )
+    before = premises.facilities_report(store)
+    assert len(before["overdue_checks"]) == len(before["overdue_jobs"]) == 1
+    desk_on("2026-12-11")
+    premises.complete_check(
+        store, ACTOR, check["id"], result="pass", next_due_on="2026-12-20", cost_cents=12000
+    )
+    premises.transition_job(store, ACTOR, job["id"], status="done", actual_cents=5000)
+    assert premises.facilities_report(store, as_of="2026-11-30") == before
+    assert not premises.facilities_report(store)["overdue_jobs"]
+    assert not premises.facilities_report(store)["overdue_checks"]

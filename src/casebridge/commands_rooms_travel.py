@@ -42,6 +42,7 @@ COMMANDS = groups(
     (travel, """
         travel-claim-add: add a draft staff travel/mileage claim
         | keep distance_km,rate_cents_per_km,other_costs_cents
+        | help_text rate_cents_per_km=integer minor units per km (45 means 0.45 in USD)
         travel-claim-submit: submit a draft travel claim
         travel-claim-decide: approve/reject a claim (never the claimant)
         travel-claim-pay: record payment of an approved claim

@@ -414,4 +414,4 @@ def test_fume_hoists_attention_exports_and_health(clinic):
     health = observability.health(store)
     assert health["fume_cupboards_out_of_service"] == 1
     assert health["autoclave_test_overdue"] == 1
-    assert health["schema_version"] == 50
+    assert health["schema_version"] == 51

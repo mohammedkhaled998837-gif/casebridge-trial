@@ -10,28 +10,31 @@ appears in reports.
 
 from datetime import date
 
-from . import helpers, listing, validation
+from . import helpers, history, listing, national, validation
 from .audit_tail import audited
 from .entries import Conn, Record, derive_due
 from .errors import RuleError, StateError, ValidationError
-from .settings import UNITED_KINGDOM
 from .store import Store
 
 STATUSES = ("in_use", "out_of_service", "retired")
 BANDS = ("good", "fair", "poor", "very_poor")
 
 
-def band_for(co2_ppm: int) -> str:
+def band_for(co2_ppm: int) -> str | None:
+    country = national.selected()
+    if country is None:
+        return None
     if co2_ppm <= 800:
         return "good"
     if co2_ppm <= 1000:
         return "fair"
-    if co2_ppm <= UNITED_KINGDOM.co2_action_ppm:  # named UK setting
+    if co2_ppm <= country.co2_action_ppm:
         return "poor"
     return "very_poor"
 
 
 def _monitor_flags(conn: Conn, monitor: Record, day: date, monitor_id: int) -> None:
+    history.restore(conn, "air_monitors", monitor, day)
     derive_due(
         monitor,
         day,
@@ -40,14 +43,16 @@ def _monitor_flags(conn: Conn, monitor: Record, day: date, monitor_id: int) -> N
     )
     latest = conn.execute(
         "SELECT co2_ppm, recorded_on FROM air_readings WHERE monitor_id = ?"
-        " ORDER BY recorded_on DESC, id DESC LIMIT 1",
-        (monitor_id,),
+        " AND recorded_on <= ? ORDER BY recorded_on DESC, id DESC LIMIT 1",
+        (monitor_id, day.isoformat()),
     ).fetchone()
     monitor["latest_co2_ppm"] = int(latest["co2_ppm"]) if latest else None
     monitor["latest_band"] = band_for(int(latest["co2_ppm"])) if latest else None
     monitor["latest_reading_on"] = str(latest["recorded_on"]) if latest else None
     monitor["readings"] = helpers.row_count(
-        conn, "air_readings WHERE monitor_id = ?", (monitor_id,)
+        conn,
+        "air_readings WHERE monitor_id = ? AND recorded_on <= ?",
+        (monitor_id, day.isoformat()),
     )
 
 
@@ -138,7 +143,7 @@ def record_reading(
             occupancy=occupancy,
             ventilation_action=ventilation_action,
             note=note,
-            audit_detail=band,
+            audit_detail=band or "unassessed",
         )
         detail = monitor_detail(conn, monitor_id)
         detail["reading_id"] = reading_id
@@ -155,6 +160,7 @@ def calibrate(
         monitor = helpers.get_row(conn, "air_monitors", monitor_id)
         if monitor["status"] == "retired":
             raise StateError(f"air monitor {monitor_id} is retired; cannot calibrate")
+        history.remember(conn, "air_monitors", monitor, day)
         helpers.update_fields(
             conn, "air_monitors", monitor_id, last_calibrated_on=day, status="in_use", note=note
         )
@@ -205,6 +211,7 @@ def _air_report_body(store: Store, day: date) -> Record:
     ]
     return {
         "as_of": day.isoformat(),
+        **national.notice("report-air"),
         "monitors": entries,
         "poor_air": helpers.select(entries, "status=in_use latest_band=poor|very_poor"),
         "calibration_overdue": helpers.select(entries, "calibration_overdue"),

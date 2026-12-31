@@ -13,7 +13,7 @@ from casebridge import donations, gift_aid
 from tests.conftest import ACTOR
 
 
-def test_gift_aid_report_as_of_past_day(clinic):
+def test_gift_aid_report_as_of_past_day(clinic, desk_on):
     store = clinic["store"]
     donor = donations.add_donor(store, ACTOR, name="Pat Green")
     for amount, received in ((10_000, "2026-01-10"), (4_002, "2026-01-20")):
@@ -25,10 +25,12 @@ def test_gift_aid_report_as_of_past_day(clinic):
             donor_id=donor["id"],
             gift_aid_declared=True,
         )
+    desk_on("2026-01-31")
     claim = gift_aid.create_claim(
         store, ACTOR, reference="GA-1", period_start="2026-01-01", period_end="2026-01-31"
     )
     assert claim["reclaim_total_cents"] == 3_501
+    desk_on("2026-04-30")
     donations.record_donation(
         store,
         ACTOR,

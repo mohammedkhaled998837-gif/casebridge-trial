@@ -7,6 +7,7 @@ from . import (
     feedback,
     funding,
     governance,
+    history,
     impact,
     interpreter_qa,
     outreach,
@@ -30,13 +31,18 @@ SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 def add_core_attention(
     store: Store, day: date, choices: UserChoiceSettings, add: ItemAdder
 ) -> None:
-    for row in store.conn.execute(
-        "SELECT i.id, i.status, i.conflict_note, p.full_name FROM intakes i"
-        " JOIN persons p ON p.id = i.person_id"
-        " WHERE i.status = 'conflict_pending'"
-        " OR (i.status = 'accepted' AND i.conflict_status = 'hit')"
-        " ORDER BY i.id"
+    for current in store.conn.execute(
+        "SELECT i.id, i.status, i.created_at, i.conflict_status, i.conflict_note, p.full_name"
+        " FROM intakes i"
+        " JOIN persons p ON p.id = i.person_id WHERE i.received_on <= ? ORDER BY i.id",
+        (day.isoformat(),),
     ).fetchall():
+        row = dict(current)
+        history.restore(store.conn, "intakes", row, day)
+        if row["status"] != "conflict_pending" and not (
+            row["status"] == "accepted" and row["conflict_status"] == "hit"
+        ):
+            continue
         add.high(
             "intakes",
             f"intake {row['id']} ({row['full_name']}) is {row['status']}"

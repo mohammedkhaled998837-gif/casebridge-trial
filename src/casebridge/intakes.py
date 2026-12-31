@@ -5,7 +5,7 @@ matches are screening aids for staff review; nothing here is legal
 advice or a determination about any person's case.
 """
 
-from . import helpers, validation
+from . import helpers, history, validation
 from .audit_tail import audited
 from .entries import Record
 from .errors import CasebridgeError, ConflictError, RuleError, StateError
@@ -156,6 +156,7 @@ def add_adverse_party(store: Store, actor: str, intake_id: int, *, name: str) ->
             if intake["status"] == "accepted":
                 status = "accepted"
             note = "; ".join(f"{h['kind']}: {h['name']}" for h in hits)
+            history.remember(conn, "intakes", intake)
             helpers.update_fields(
                 conn,
                 "intakes",
@@ -194,6 +195,7 @@ def screen_intake(
         hits = _conflict_hits(conn, intake)
         conflict_status, status = _conflict_state(hits)
         note = "; ".join(f"{h['kind']}: {h['name']}" for h in hits)
+        history.remember(conn, "intakes", intake)
         helpers.update_audited(
             conn,
             actor,
@@ -230,6 +232,7 @@ def decline_intake(store: Store, actor: str, intake_id: int, *, reason: str) -> 
         intake = helpers.get_row(conn, "intakes", intake_id)
         if intake["status"] not in INTAKE_OPEN_STATUSES:
             raise StateError(f"intake {intake_id} is {intake['status']}; cannot decline")
+        history.remember(conn, "intakes", intake)
         helpers.update_fields(conn, "intakes", intake_id, status="declined", decision_reason=reason)
         return audited(conn, actor, "intake.decline", "intakes", intake_id, intake_detail, reason)
 
@@ -276,6 +279,7 @@ def accept_intake(
             intake["status"],
             intake["conflict_note"],
         ):
+            history.remember(conn, "intakes", intake, opened)
             helpers.update_fields(
                 conn,
                 "intakes",
@@ -323,6 +327,7 @@ def accept_intake(
             matter = create_matter_for_intake(
                 conn, actor, intake, title=title, opened_on=opened, lead_staff_id=lead_staff_id
             )
+            history.remember(conn, "intakes", intake, opened)
             helpers.update_fields(
                 conn, "intakes", intake_id, status="accepted", decision_reason=override_reason
             )
@@ -362,6 +367,7 @@ def update_intake(
         intake = helpers.get_row(conn, "intakes", intake_id)
         if intake["status"] not in (*INTAKE_OPEN_STATUSES, "accepted"):
             raise StateError(f"intake {intake_id} is {intake['status']}; only open intakes edit")
+        history.remember(conn, "intakes", intake)
         helpers.update_fields(
             conn,
             "intakes",
@@ -382,6 +388,7 @@ def reset_screening(store: Store, actor: str, intake_id: int, *, reason: str) ->
         intake = helpers.get_row(conn, "intakes", intake_id)
         if intake["status"] not in ("screening", "conflict_pending"):
             raise StateError(f"intake {intake_id} is {intake['status']}; no screening to reset")
+        history.remember(conn, "intakes", intake)
         helpers.update_fields(
             conn,
             "intakes",

@@ -12,7 +12,7 @@ one meter cannot overlap. Meter serials never export or report.
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, history, listing, validation
 from .errors import RuleError, StateError, ValidationError
 from .store import Store
 
@@ -31,10 +31,13 @@ def _usage_between(earlier: int, later: int, dial_digits: int) -> int | None:
     return None
 
 
-def meter_detail(conn: entries.Conn, meter_id: int) -> entries.Record:
+def meter_detail(conn: entries.Conn, meter_id: int, *, as_of: date | None = None) -> entries.Record:
     meter = helpers.row_dict(helpers.get_row(conn, "utility_meters", meter_id))
+    day = as_of or date.today()
+    history.restore(conn, "utility_meters", meter, day)
     readings = conn.execute(
-        "SELECT * FROM meter_readings WHERE meter_id = ? ORDER BY read_on, id", (meter_id,)
+        "SELECT * FROM meter_readings WHERE meter_id = ? AND read_on <= ? ORDER BY read_on, id",
+        (meter_id, day.isoformat()),
     ).fetchall()
     actual = helpers.matching(readings, "source", "actual")
     meter["readings"] = len(readings)
@@ -118,6 +121,7 @@ def retire_meter(store: Store, actor: str, meter_id: int, *, note: str) -> entri
         meter = helpers.get_row(conn, "utility_meters", meter_id)
         if meter["status"] == "retired":
             raise StateError(f"utility meter {meter_id} is already retired")
+        history.remember(conn, "utility_meters", meter)
         helpers.update_fields(conn, "utility_meters", meter_id, "status note", ("retired", note))
         helpers.audit(conn, actor, "utilities.meter_retire", "utility_meters", meter_id, "")
         return meter_detail(conn, meter_id)
@@ -199,6 +203,9 @@ def record_reading(
 def bill_detail(conn: entries.Conn, bill_id: int, *, as_of: date | None = None) -> entries.Record:
     day = as_of or date.today()
     bill = helpers.row_dict(helpers.get_row(conn, "utility_bills", bill_id))
+    history.restore(conn, "utility_bills", bill, day)
+    if bill["paid_on"] and bill["paid_on"] > day.isoformat():
+        bill.update(status="unpaid", paid_on=None)
     meter = helpers.get_row(conn, "utility_meters", int(bill["meter_id"]))
     start = validation.parse_date(bill["period_start"], "period_start")
     end = validation.parse_date(bill["period_end"], "period_end")
@@ -286,6 +293,7 @@ def record_bill_outcome(
         bill = helpers.get_row(conn, "utility_bills", bill_id)
         if bill["status"] == "paid":
             raise StateError(f"utility bill {bill_id} is already paid")
+        history.remember(conn, "utility_bills", bill, day)
         helpers.update_fields(
             conn,
             "utility_bills",
@@ -323,7 +331,10 @@ list_bills = listing.detail_lister(
 
 
 def _utilities_report_body(store: Store, day: date) -> entries.Record:
-    meters = list_meters(store)
+    meters = [
+        meter_detail(store.conn, r[0], as_of=day)
+        for r in store.conn.execute("SELECT id FROM utility_meters ORDER BY code, id")
+    ]
     bills = list_bills(store, as_of=day)
     # Report entries omit meter serials and notes.
     meter_entries = helpers.project_all(

@@ -75,6 +75,20 @@ def _table_order(spec: str) -> tuple[str, str]:
     return table, declared_order
 
 
+# Effective dates for events, never the scheduled dates of plans or bookings.
+_EVENT_DAY = {
+    "client_expense_claims": "expense_on",
+    "matter_disbursements": "incurred_on",
+    "utility_bills": "period_end",
+    "donations": "received_on",
+    "grants": "applied_on",
+    "assets": "acquired_on",
+    "system_access_grants": "granted_on",
+    "asset_audits": "started_on",
+    "insurance_claims": "reported_on",
+}
+
+
 def detail_list(
     store: Store,
     spec: str,
@@ -91,14 +105,38 @@ def detail_list(
     the connection as first argument.
     """
     table, order = _table_order(spec)
+    dated = table in _EVENT_DAY or table in (
+        "donation_pledges",
+        "fundraising_appeals",
+        "supplier_contracts",
+        "insurance_policies",
+        "it_systems",
+        "agency_interpreter_bookings",
+        "mail_dispatches",
+        "translation_jobs",
+        "air_monitors",
+        "petty_floats",
+        "water_outlets",
+    )
+    status = None
+    if dated:
+        for entry in filters:
+            if entry[:2] == ("choice", "status") and entry[2] is not None:
+                status = require_choice(entry[2], "status", entry[3])
+        filters = tuple(e for e in filters if e[:2] != ("choice", "status"))
     clauses, params, day = _evaluate(store, filters)
+    if day and table in _EVENT_DAY:
+        field = _EVENT_DAY[table]
+        clauses.append(f"({field} IS NULL OR {field} <= ?)")
+        params.append(day.isoformat())
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = store.conn.execute(f"SELECT id FROM {table}{where} ORDER BY {order}", params).fetchall()
     kwargs = dict(detail_kwargs or {})
     if day is not None:
         kwargs["as_of"] = day
     first = store if detail_store else store.conn
-    return [detail(first, int(row["id"]), **kwargs) for row in rows]
+    results = [detail(first, int(row["id"]), **kwargs) for row in rows]
+    return results if status is None else [r for r in results if r["status"] == status]
 
 
 def row_list(

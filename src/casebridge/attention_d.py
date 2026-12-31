@@ -216,6 +216,14 @@ def asbestos_coshh_attention(store: Store, day: date) -> list[Item]:
         )
 
     aid = gift_aid.gift_aid_report(store, as_of=day)
+    for entry in aid["repayments_due"]:
+        add.high(
+            "gift_aid",
+            f"gift aid claim {entry['reference']} has "
+            f"{entry['repayment_due_cents']} minor units to give back, "
+            "or to take off the claim before payment. Record with gift-aid-claim-return",
+            int(entry["claim_id"]),
+        )
     for entry in aid["awaiting_payment"]:
         if int(entry["days_since_submitted"] or 0) >= 30:
             add.medium(

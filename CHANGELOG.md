@@ -1009,8 +1009,7 @@
 
 Documentation release: the README is now complete in English — the
 step-by-step clinic workday and the local screen section are translated
-with the same commands, expected results, and hand-worked totals — and
-the Arabic text lives in `docs/README.ar.md`, linked from the README.
+with the same commands, expected results, and hand-worked totals.
 Format claims now link their sources: CSV (RFC 4180), JSON (RFC 8259),
 timestamps (RFC 3339), language tags (BCP 47 / RFC 5646), and UTF-8
 (RFC 3629), beside ISO 8601 dates. The owner-name guard test was

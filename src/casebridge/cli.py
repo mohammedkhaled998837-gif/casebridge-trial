@@ -106,7 +106,13 @@ def _render(value: object, as_json: bool) -> str:
 # amount is read in that grant's saved currency, never the clinic
 # currency, and a differing --currency is refused.
 _GRANT_MONEY_COMMANDS = frozenset(
-    {"grant-budget", "grant-virement", "grant-expense", "grant-payment-schedule"}
+    {
+        "grant-budget",
+        "grant-virement",
+        "grant-expense",
+        "grant-expense-correct",
+        "grant-payment-schedule",
+    }
 )
 _GLOBAL_VALUE_OPTIONS = frozenset({"--db", "--actor", "--currency", "--country", "--log-level"})
 
@@ -117,6 +123,17 @@ def _option_value(tokens: list[str], name: str) -> str:
             return tokens[index + 1].strip()
         if word.startswith(name + "="):
             return word.split("=", 1)[1].strip()
+    return ""
+
+
+def _first_positional(tokens: list[str]) -> str:
+    """Grant money commands have one value per option, in either order."""
+    iterator = iter(tokens)
+    for token in iterator:
+        if not token.startswith("-"):
+            return token
+        if "=" not in token:
+            next(iterator, None)
     return ""
 
 
@@ -156,21 +173,27 @@ def _prescan(argv: list[str] | None) -> dict[str, str]:
     if command == "grant-add":
         found["grant_currency"] = _option_value(rest, "--currency").upper()
     elif command in _GRANT_MONEY_COMMANDS:
-        grant_id = next((word for word in rest if not word.startswith("-")), "")
-        found["grant_currency"] = _saved_grant_currency(found["db"], grant_id)
+        grant_id = _first_positional(rest)
+        found["grant_currency"] = _saved_grant_currency(
+            found["db"], grant_id, expense=command == "grant-expense-correct"
+        )
     elif command and not command.startswith("grant-"):
         found["grant_currency"] = _saved_clinic_currency(found["db"])
     return found
 
 
-def _saved_grant_currency(db: str, grant_id: str) -> str:
+def _saved_grant_currency(db: str, grant_id: str, *, expense: bool = False) -> str:
     if not grant_id.isdigit() or not Path(db).exists():
         return ""
     try:
         store = Store(db)
         try:
             row = store.conn.execute(
-                "SELECT currency FROM grants WHERE id = ?", (int(grant_id),)
+                "SELECT currency FROM grants WHERE id = "
+                "(SELECT grant_id FROM grant_expenses WHERE id = ?)"
+                if expense
+                else "SELECT currency FROM grants WHERE id = ?",
+                (int(grant_id),),
             ).fetchone()
             return str(row[0]).upper() if row else ""
         finally:

@@ -10,7 +10,7 @@ acting on an item stays with the subsystem commands.
 
 from datetime import date
 
-from . import air_quality
+from . import air_quality, case_history, national
 from .attention_common import item_adder
 from .attention_core import add_core_attention
 from .attention_operations import add_operations_attention
@@ -34,36 +34,33 @@ def _attention_report_body(
     from datetime import timedelta as _td
 
     horizon = (day + _td(days=choices.attention_within_days)).isoformat()
-    for row in store.conn.execute(
-        "SELECT d.id, d.title, d.due_on, d.matter_id FROM deadlines d"
-        " JOIN matters m ON m.id = d.matter_id"
-        " WHERE d.status = 'pending' AND m.status != 'closed'"
-        " AND d.due_on <= ? ORDER BY d.due_on, d.id",
-        (horizon,),
-    ).fetchall():
-        overdue = str(row[2]) < day.isoformat()
+    opened = {m["id"] for m in case_history.case_rows(store.conn, day) if m["status"] != "closed"}
+    for deadline in case_history.pending(store.conn, day):
+        due = deadline["due_on"]
+        if due > horizon or deadline["matter_id"] not in opened:
+            continue
+        overdue = due < day.isoformat()
         (add.high if overdue else add.medium)(
             "deadlines",
-            f"deadline '{row[1]}' for matter {row[3]} "
-            f"{'was due' if overdue else 'is due'} {row[2]}",
-            int(row[0]),
+            f"deadline '{deadline['title']}' for matter {deadline['matter_id']} "
+            f"{'was due' if overdue else 'is due'} {due}",
+            int(deadline["id"]),
         )
     for row in store.conn.execute(
         "SELECT id, queue, offer_expires_on FROM waitlist_entries"
-        " WHERE status = 'offered' AND offer_expires_on <= ?"
+        " WHERE status = 'offered' AND offered_on <= ? AND offer_expires_on <= ?"
         " ORDER BY offer_expires_on, id",
-        (horizon,),
+        (day.isoformat(), horizon),
     ).fetchall():
         add.medium("waitlist", f"waitlist offer {row[0]} ({row[1]}) expires {row[2]}", int(row[0]))
-    for row in store.conn.execute(
-        "SELECT id, organisation, follow_up_on FROM referrals"
-        " WHERE status IN ('sent','accepted') AND follow_up_on IS NOT NULL"
-        " AND follow_up_on <= ? ORDER BY follow_up_on, id",
-        (horizon,),
-    ).fetchall():
-        add.medium(
-            "referrals", f"referral {row[0]} to {row[1]} follow-up due {row[2]}", int(row[0])
-        )
+    for referral in case_history.open_referrals(store.conn, day):
+        due = referral["follow_up_on"]
+        if due and due <= horizon:
+            add.medium(
+                "referrals",
+                f"referral {referral['id']} to {referral['organisation']} follow-up due {due}",
+                int(referral["id"]),
+            )
     for builder in ATTENTION_BUILDERS:
         items.extend(builder(store, day))
     if country is not None:
@@ -104,4 +101,8 @@ def attention_report(
     country: CountrySettings | None = None,
 ) -> Record:
     day = parse_date(as_of, "as_of") if as_of is not None else date.today()
-    return _attention_report_body(store, day, choices, country)
+    with national.use(country):
+        report = _attention_report_body(store, day, choices, country)
+        if country is None:
+            report["omitted_limits"] = national.omissions("report-attention")
+        return report

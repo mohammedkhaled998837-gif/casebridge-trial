@@ -107,7 +107,7 @@ def collect_figures(store: Store, actor: str, pack_id: object) -> Record:
                     # spent and shows -amount in April. A legacy
                     # void with no recorded day stays out entirely.
                     "SELECT COALESCE(SUM("
-                    " CASE WHEN spent_on BETWEEN ? AND ?"
+                    " CASE WHEN COALESCE(posted_on, spent_on) BETWEEN ? AND ?"
                     " AND NOT (voided = 1 AND voided_on IS NULL)"
                     " THEN amount_cents ELSE 0 END"
                     " - CASE WHEN voided_on BETWEEN ? AND ?"

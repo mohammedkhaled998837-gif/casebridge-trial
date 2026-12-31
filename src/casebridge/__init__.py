@@ -1,3 +1,3 @@
 """Casebridge: legal-aid clinic administration (operations only)."""
 
-__version__ = "2.86.0"
+__version__ = "2.87.0"

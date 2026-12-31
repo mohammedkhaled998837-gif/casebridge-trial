@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 2.87.0
+
+- `grant-expense-correct` and `petty-transaction-correct` replace an
+  amount and post the difference on the day of the correction. A
+  report for an earlier day keeps the figure it had.
+- A refunded gift shows the Gift Aid to give back until
+  `gift-aid-claim-return` records it, in parts if needed. The claim
+  can still be paid in full, paid reduced or rejected.
+- Reports for a past day show each record with the status it had on
+  that day.
+- The cost of a matter now includes paid staff travel, with one
+  total of everything paid.
+- A monthly pledge stays on its day of the month, and returns to the
+  31st after a short month.
+- The attention report and the health check work without a country.
+  They name the legal limits they left out.
 
 - Undoing a payment or a decision on the screen now takes an
   optional undo date (blank means today), so a reversal that

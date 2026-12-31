@@ -230,15 +230,21 @@ def _present_mou_as_of(mou: entries.Record, day: date) -> entries.Record:
     """The MOU as it stood on ``day``, from its dated milestones.
 
     Signing is dated, so an MOU signed after the day was still a
-    draft on it. Activation, expiry and termination carry no
-    recorded day, so those statuses stand as recorded rather than
-    inventing a day for them.
+    draft on it -- unless its period had already started by that
+    day. An MOU entered later for a period already running (starts
+    in January, signed and activated when the paperwork is filed)
+    must not vanish from that period's follow-up list: its expiry
+    and review dates were already counting. Activation, expiry and
+    termination carry no recorded day, so those statuses stand as
+    recorded rather than inventing a day for them.
     """
     presented = dict(mou)
     signed_on = mou["signed_on"]
     if signed_on and str(signed_on) > day.isoformat():
-        presented["status"] = "draft"
         presented["signed_on"] = None
+        starts_on = mou["starts_on"]
+        if not starts_on or str(starts_on) > day.isoformat():
+            presented["status"] = "draft"
     return presented
 
 

@@ -30,12 +30,15 @@ def retention_report(store: Store, *, as_of: object = None, within_days: int) ->
             helpers.project(i, "id record_type entity_id entity_label retain_until policy_action")
             for i in due
         ],
+        # The window is a lookahead warning, not an action list: an
+        # item on legal hold still counts here so its approaching
+        # retain-until date is not lost, while due_now above stays
+        # the list that may actually be acted on.
         "due_within_window": sum(
             1
             for i in items
             if i["status"] in ("retained", "archived")
             and not (i["status"] == "archived" and i["policy_action"] == "archive")
-            and not i["legal_hold"]
             and day.isoformat() < i["retain_until"] <= horizon
         ),
         "on_legal_hold": [

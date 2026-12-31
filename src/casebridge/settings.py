@@ -399,6 +399,15 @@ def load_user_choices(path: str | Path) -> UserChoiceSettings:
     try:
         # utf-8-sig: a BOM from an ordinary editor is not a mistake.
         raw = Path(path).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        # A choices file saved in a broken encoding is corrupt input,
+        # not a crash: name it like every other unreadable choices
+        # file so the today page falls back instead of falling over.
+        raise ValidationError(
+            f"clinic choices file {path} is not readable UTF-8 text ({exc}); "
+            "re-save it as UTF-8 with your clinic's own published numbers, like "
+            f"{json.dumps(CHOICE_EXAMPLES)} (examples only, use your numbers)"
+        ) from None
     except OSError as exc:
         raise ValidationError(
             f"clinic choices file {path} cannot be read ({exc.strerror or exc}); "

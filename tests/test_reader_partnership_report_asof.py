@@ -88,3 +88,36 @@ def test_partnership_report_keeps_past_day(clinic):
     assert april_rows[mou["id"]]["overdue_commitments"] == 0
     assert april_rows[later["id"]]["status"] == "signed"
     assert april_rows[later["id"]]["signed_on"] == "2026-04-20"
+
+
+def test_back_entered_mou_stays_on_follow_up_list(clinic):
+    """An MOU filed after its period started still shows its dates.
+
+    Hand calculation: period 2026-01-01 to 2026-04-01, review due
+    2026-02-01, signed and activated when filed on 2026-06-01. The
+    2026-03-01 report must still flag it active, expiring within
+    90 days (31 days to 1 April) and review overdue, or the expiry
+    and review are lost to the coordinator.
+    """
+    store = clinic["store"]
+    partner = partners.add_partner(
+        store, ACTOR, organisation="Alliance", issue_areas="housing", response_target_days=7
+    )
+    mou = partnerships.create_mou(
+        store,
+        ACTOR,
+        partner_id=partner["id"],
+        title="Filed late",
+        starts_on="2026-01-01",
+        ends_on="2026-04-01",
+        review_on="2026-02-01",
+    )
+    partnerships.add_protocol(store, ACTOR, mou_id=mou["id"], title="Referrals")
+    partnerships.transition_mou(store, ACTOR, mou["id"], "signed", on="2026-06-01")
+    partnerships.transition_mou(store, ACTOR, mou["id"], "active", on="2026-06-01")
+    march = partnerships.partnership_report(store, as_of="2026-03-01")
+    row = march["mous"][0]
+    assert row["status"] == "active"
+    assert row["expiring_soon"] is True
+    assert row["review_overdue"] is True
+    assert march["totals"]["active"] == 1

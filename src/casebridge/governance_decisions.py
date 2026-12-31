@@ -7,7 +7,7 @@ governance report live here.
 
 from datetime import date
 
-from . import entries, helpers, listing, validation
+from . import entries, helpers, validation
 from .audit_tail import audit_row
 from .errors import RuleError, StateError, ValidationError
 from .governance import list_board_members
@@ -85,48 +85,132 @@ def implement_decision(
         )
 
 
-list_decisions = listing.row_lister(
-    "governance_decisions|due_on IS NULL, due_on, id|status:str? overdue_as_of:object",
-    "*",
-    (
-        "choice:status;clause_date:overdue_as_of:"
-        "status = 'approved' AND due_on IS NOT NULL AND due_on < ?",
-        validation.DECISION_STATUSES,
-    ),
-)
+def _present_decision_as_of(
+    decision: entries.Record, meeting_starts_at: str, day: date
+) -> entries.Record | None:
+    """A decision as it stood on ``day``, or ``None`` before its meeting.
+
+    A decision exists from the meeting that recorded it, so one from
+    a meeting after the day is absent. One implemented after the day
+    was still approved on it, without its later implementation day
+    or note. Deferral records no day of its own, so a deferred
+    decision keeps its current status and due day rather than
+    inventing the day it was deferred.
+    """
+    if meeting_starts_at[:10] > day.isoformat():
+        return None
+    presented = dict(decision)
+    implemented_on = presented.get("implemented_on")
+    if implemented_on and str(implemented_on) > day.isoformat():
+        presented["status"] = "approved"
+        presented["implemented_on"] = None
+        presented["implementation_note"] = ""
+    return presented
+
+
+def list_decisions(
+    store: Store, *, status: object = None, overdue_as_of: object = None
+) -> list[entries.Record]:
+    wanted = (
+        validation.require_choice(status, "status", validation.DECISION_STATUSES)
+        if status is not None
+        else None
+    )
+    day = (
+        validation.parse_date(overdue_as_of, "overdue_as_of") if overdue_as_of is not None else None
+    )
+    rows = helpers.query_dicts(
+        store.conn,
+        "SELECT d.*, m.starts_at AS meeting_starts_at FROM governance_decisions d"
+        " JOIN governance_meetings m ON m.id = d.meeting_id"
+        " ORDER BY d.due_on IS NULL, d.due_on, d.id",
+    )
+    decisions = []
+    for row in rows:
+        meeting_starts_at = str(row.pop("meeting_starts_at"))
+        presented = _present_decision_as_of(row, meeting_starts_at, day) if day is not None else row
+        if presented is None:
+            continue
+        if wanted is not None and presented["status"] != wanted:
+            continue
+        if day is not None:
+            due_on = presented.get("due_on")
+            if not (presented["status"] == "approved" and due_on and str(due_on) < day.isoformat()):
+                continue
+        decisions.append(presented)
+    return decisions
+
+
+def _present_meeting_as_of(meeting: entries.Record, day: date) -> entries.Record:
+    """A meeting as it stood on ``day``.
+
+    A meeting held after the day was still scheduled on it, with its
+    minutes still pending. Cancellation and minutes approval record
+    no day of their own, so a cancelled meeting and approved minutes
+    keep their current standing rather than inventing a day.
+    """
+    presented = dict(meeting)
+    if str(presented["starts_at"])[:10] > day.isoformat() and presented["status"] == "held":
+        presented["status"] = "scheduled"
+        presented["minutes_status"] = "pending"
+    return presented
+
+
+def _status_counts(rows: list[entries.Record]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[str(row["status"])] = counts.get(str(row["status"]), 0) + 1
+    return counts
 
 
 def _governance_report_body(store: Store, day: date) -> entries.Record:
     conn = store.conn
     members = list_board_members(store, as_of=day)
-    meetings_by_status = helpers.group_counts(conn, "status", "governance_meetings")
-    decisions_by_status = helpers.group_counts(conn, "status", "governance_decisions")
-    upcoming = helpers.select_rows(
+    meetings = [
+        _present_meeting_as_of(row, day)
+        for row in helpers.select_rows(conn, "governance_meetings ORDER BY starts_at")
+    ]
+    decision_rows = helpers.query_dicts(
         conn,
-        "governance_meetings WHERE status = 'scheduled' AND starts_at >= ?"
-        " ORDER BY starts_at LIMIT 10",
-        (day.isoformat(),),
+        "SELECT d.*, m.starts_at AS meeting_starts_at FROM governance_decisions d"
+        " JOIN governance_meetings m ON m.id = d.meeting_id",
     )
-    minutes_pending = helpers.rows_dict(
-        conn.execute(
-            "SELECT id, title, starts_at, minutes_status FROM governance_meetings"
-            " WHERE status = 'held' AND minutes_status != 'approved' ORDER BY starts_at"
-        ).fetchall()
-    )
+    decisions = []
+    for row in decision_rows:
+        presented = _present_decision_as_of(row, str(row.pop("meeting_starts_at")), day)
+        if presented is not None:
+            decisions.append(presented)
+    upcoming = [
+        meeting
+        for meeting in meetings
+        if meeting["status"] == "scheduled" and str(meeting["starts_at"]) >= day.isoformat()
+    ][:10]
+    minutes_pending = [
+        {
+            "id": meeting["id"],
+            "title": meeting["title"],
+            "starts_at": meeting["starts_at"],
+            "minutes_status": meeting["minutes_status"],
+        }
+        for meeting in meetings
+        if meeting["status"] == "held" and meeting["minutes_status"] != "approved"
+    ]
     return helpers.report_dict(
         day,
         active_board_members=len(members),
         terms_expiring_90d=entries.select(members, "term_ends_within_90d"),
         terms_expired=entries.select(members, "term_expired"),
-        meetings_by_status=meetings_by_status,
-        decisions_by_status=decisions_by_status,
+        meetings_by_status=_status_counts(meetings),
+        decisions_by_status=_status_counts(decisions),
         overdue_decisions=list_decisions(store, overdue_as_of=day),
         upcoming_meetings=upcoming,
         minutes_not_approved=minutes_pending,
     )
 
 
-governance_report = listing.report_maker(_governance_report_body)
+def governance_report(store: Store, *, as_of: object = None) -> entries.Record:
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    return _governance_report_body(store, day)
 
 
 def defer_decision(

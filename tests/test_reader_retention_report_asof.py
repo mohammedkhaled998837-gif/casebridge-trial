@@ -82,3 +82,35 @@ def test_retention_report_stands_on_its_day(clinic):
     assert april_30["by_status"] == {"retained": 2, "destroyed": 1}
     assert april_30["on_legal_hold"] == []
     assert april_30["destroyed"] == 1
+
+
+def test_held_item_still_counts_in_due_window(clinic):
+    """A legal hold must not hide an approaching retain-until date.
+
+    Hand calculation: matter closed 2026-03-10, kept 6 months, so
+    retain until 2026-09-10. On hold from 2026-05-01 to 2026-10-02.
+    The 2026-09-01 report (30-day window to 2026-10-01) counts it
+    due within the window even though it is held and not due now.
+    """
+    store = clinic["store"]
+    retention.set_policy(store, ACTOR, record_type="matter", retain_months=6, action="destroy")
+    _closed(clinic, "Held Hana", "2026-03-10")
+    retention.generate_schedule(store, ACTOR)
+    item = retention.list_items(store, record_type="matter")[0]
+    assert item["retain_until"] == "2026-09-10"
+    retention.archive_item(store, ACTOR, item["id"], archived_on="2026-04-01")
+    retention.place_hold(
+        store,
+        ACTOR,
+        item["id"],
+        reason="court order",
+        placed_by=clinic["supervisor"]["id"],
+        placed_on="2026-05-01",
+    )
+    retention.release_hold(
+        store, ACTOR, item["id"], reason="order lifted", released_on="2026-10-02"
+    )
+    before = retention.retention_report(store, as_of="2026-09-01", within_days=30)
+    assert before["due_within_window"] == 1
+    assert len(before["on_legal_hold"]) == 1
+    assert before["due_now"] == []

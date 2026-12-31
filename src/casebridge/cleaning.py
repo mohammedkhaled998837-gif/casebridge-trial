@@ -27,11 +27,55 @@ SEVERITIES = validation.SEVERITIES_3
 ISSUE_STATUSES = ("open", "resolved")
 
 
-def schedule_detail(conn: entries.Conn, schedule_id: int) -> entries.Record:
+def _present_visit_as_of(visit: entries.Record, day: date) -> entries.Record:
+    """The visit as it stood on ``day``, from its dated completion.
+
+    A visit completed after the day was still only scheduled on
+    that day, with no minutes or quality yet. Missed and cancelled
+    outcomes carry no recorded day, so they keep their status; no
+    day is invented for them.
+    """
+    if (
+        visit["status"] == "completed"
+        and visit["completed_on"]
+        and str(visit["completed_on"]) > day.isoformat()
+    ):
+        visit["status"] = "scheduled"
+        visit["completed_on"] = None
+        visit["actual_minutes"] = None
+        visit["quality"] = "not_checked"
+    return visit
+
+
+def _present_issue_as_of(issue: entries.Record, day: date) -> entries.Record:
+    """The issue as it stood on ``day``: resolved later, open then."""
+    if (
+        issue["status"] == "resolved"
+        and issue["resolved_on"]
+        and str(issue["resolved_on"]) > day.isoformat()
+    ):
+        issue["status"] = "open"
+        issue["resolved_on"] = None
+    return issue
+
+
+def schedule_detail(
+    conn: entries.Conn, schedule_id: int, *, as_of: object = None
+) -> entries.Record:
     schedule = helpers.row_dict(helpers.get_row(conn, "cleaning_schedules", schedule_id))
-    visits = conn.execute(
-        "SELECT status, quality FROM cleaning_visits WHERE schedule_id = ?", (schedule_id,)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else None
+    rows = conn.execute(
+        "SELECT status, quality, scheduled_on, completed_on, actual_minutes"
+        " FROM cleaning_visits WHERE schedule_id = ?",
+        (schedule_id,),
     ).fetchall()
+    visits = [dict(row) for row in rows]
+    if day is not None:
+        visits = [
+            _present_visit_as_of(visit, day)
+            for visit in visits
+            if str(visit["scheduled_on"]) <= day.isoformat()
+        ]
     schedule["visits"] = len(visits)
     schedule["completed_visits"] = helpers.status_count(visits, "completed")
     schedule["missed_visits"] = helpers.status_count(visits, "missed")
@@ -119,11 +163,32 @@ def set_schedule_status(
         return schedule_detail(conn, schedule_id)
 
 
-list_schedules = listing.detail_lister(
-    "cleaning_schedules|code, id|status:str? premises_id:int?",
-    schedule_detail,
-    ("choice:status;parent:premises_id:premises", SCHEDULE_STATUSES),
-)
+def list_schedules(
+    store: Store, *, status: str | None = None, premises_id: int | None = None, as_of: object = None
+) -> list[entries.Record]:
+    """Schedules in code order; with ``as_of``, those started by then.
+
+    Schedule status changes carry no recorded day, so a schedule
+    paused or ended later keeps its current status in a past-day
+    list; no day is invented for the change.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", SCHEDULE_STATUSES)
+    helpers.check_ref(store.conn, "premises", premises_id)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else None
+    rows = store.conn.execute(
+        "SELECT id, status, premises_id, starts_on FROM cleaning_schedules ORDER BY code, id"
+    ).fetchall()
+    schedules = []
+    for row in rows:
+        if status is not None and row["status"] != status:
+            continue
+        if premises_id is not None and row["premises_id"] != premises_id:
+            continue
+        if day is not None and str(row["starts_on"]) > day.isoformat():
+            continue
+        schedules.append(schedule_detail(store.conn, int(row["id"]), as_of=day))
+    return schedules
 
 
 def schedule_visit(
@@ -233,11 +298,36 @@ def record_visit_outcome(
         )
 
 
-list_visits = listing.row_lister(
-    "cleaning_visits|scheduled_on, id|status:str? schedule_id:int?",
-    "id, schedule_id, scheduled_on, status, completed_on, actual_minutes, quality",
-    ("choice:status;parent:schedule_id:cleaning_schedules", VISIT_STATUSES),
-)
+def list_visits(
+    store: Store, *, status: str | None = None, schedule_id: int | None = None, as_of: object = None
+) -> list[entries.Record]:
+    """Visits in scheduled order; with ``as_of``, as they stood then.
+
+    Only visits scheduled by the day are in a past-day list, each
+    presented as of the day, and the status filter judges that
+    presentation, not today's status.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", VISIT_STATUSES)
+    helpers.check_ref(store.conn, "cleaning_schedules", schedule_id)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else None
+    rows = store.conn.execute(
+        "SELECT id, schedule_id, scheduled_on, status, completed_on,"
+        " actual_minutes, quality FROM cleaning_visits ORDER BY scheduled_on, id"
+    ).fetchall()
+    visits = []
+    for row in rows:
+        visit = dict(row)
+        if schedule_id is not None and visit["schedule_id"] != schedule_id:
+            continue
+        if day is not None:
+            if str(visit["scheduled_on"]) > day.isoformat():
+                continue
+            visit = _present_visit_as_of(visit, day)
+        if status is not None and visit["status"] != status:
+            continue
+        visits.append(visit)
+    return visits
 
 
 def report_issue(
@@ -318,18 +408,44 @@ def resolve_issue(
         return audit_row(conn, actor, "cleaning.issue_resolve", "cleaning_issues", issue_id)
 
 
-list_issues = listing.row_lister(
-    "cleaning_issues|reported_on, id|status:str? severity:str?",
-    "id, premises_id, schedule_id, reported_by_staff_id, "
-    "reported_on, category, severity, status, resolved_on",
-    ("choice:status;choice:severity", ISSUE_STATUSES, SEVERITIES),
-)
+def list_issues(
+    store: Store, *, status: str | None = None, severity: str | None = None, as_of: object = None
+) -> list[entries.Record]:
+    """Issues in reported order; with ``as_of``, as they stood then.
+
+    Only issues reported by the day are in a past-day list, each
+    presented as of the day, and the status filter judges that
+    presentation, not today's status.
+    """
+    if status is not None:
+        status = validation.require_choice(status, "status", ISSUE_STATUSES)
+    if severity is not None:
+        severity = validation.require_choice(severity, "severity", SEVERITIES)
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else None
+    rows = store.conn.execute(
+        "SELECT id, premises_id, schedule_id, reported_by_staff_id,"
+        " reported_on, category, severity, status, resolved_on"
+        " FROM cleaning_issues ORDER BY reported_on, id"
+    ).fetchall()
+    issues = []
+    for row in rows:
+        issue = dict(row)
+        if severity is not None and issue["severity"] != severity:
+            continue
+        if day is not None:
+            if str(issue["reported_on"]) > day.isoformat():
+                continue
+            issue = _present_issue_as_of(issue, day)
+        if status is not None and issue["status"] != status:
+            continue
+        issues.append(issue)
+    return issues
 
 
 def _cleaning_report_body(store: Store, day: date) -> entries.Record:
-    schedules = list_schedules(store)
-    visits = list_visits(store)
-    issues = list_issues(store)
+    schedules = list_schedules(store, as_of=day)
+    visits = list_visits(store, as_of=day)
+    issues = list_issues(store, as_of=day)
     due = [v for v in visits if str(v["scheduled_on"]) <= day.isoformat()]
     decided = helpers.select(due, "status=completed|missed")
     completed = helpers.select(visits, "status=completed")

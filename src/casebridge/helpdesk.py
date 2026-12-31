@@ -239,11 +239,74 @@ def add_update(
         )
 
 
-list_tickets = listing.detail_lister(
-    "helpdesk_tickets|due_on, id|status:str? priority:str? assignee_staff_id:int? as_of:object",
-    ticket_detail,
-    ("choice:status;choice:priority;day;parent:assignee_staff_id:staff", STATUSES, PRIORITIES),
-)
+def _present_ticket_as_of(ticket: Record, day: date) -> Record | None:
+    """Stand a ticket on ``day`` from its dated movements.
+
+    A ticket opened after the day was not there yet. One resolved,
+    closed or cancelled after the day was still open on it (in
+    progress when it has an assignee, since assignment is what moves
+    an open ticket there), with no resolution or closing date shown.
+    Waiting, escalation and reopening record no day of their own, so
+    those stand as they are rather than inventing a day for them.
+    """
+    opened = validation.parse_date(ticket["opened_on"], "opened_on")
+    if opened > day:
+        return None
+    entry = dict(ticket)
+    resolved_on = entry.get("resolved_on")
+    closed_on = entry.get("closed_on")
+    if resolved_on and str(resolved_on) > day.isoformat():
+        entry["status"] = "in_progress" if entry["assignee_staff_id"] is not None else "open"
+        entry["resolved_on"] = None
+        entry["closed_on"] = None
+        if "resolution" in entry:
+            entry["resolution"] = ""
+    elif closed_on and str(closed_on) > day.isoformat():
+        if entry["status"] == "closed":
+            entry["status"] = "resolved"
+        elif entry["status"] == "cancelled":
+            entry["status"] = "in_progress" if entry["assignee_staff_id"] is not None else "open"
+            if "resolution" in entry:
+                entry["resolution"] = ""
+        entry["closed_on"] = None
+    entry["overdue"] = bool(
+        entry["status"] in OPEN_STATUSES and helpers.row_text(entry, "due_on") < day.isoformat()
+    )
+    entry["age_days"] = (day - opened).days
+    return entry
+
+
+def list_tickets(
+    store: Store,
+    *,
+    status: str | None = None,
+    priority: str | None = None,
+    assignee_staff_id: int | None = None,
+    as_of: object = None,
+) -> list[Record]:
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    wanted = validation.require_choice(status, "status", STATUSES) if status is not None else None
+    wanted_priority = (
+        validation.require_choice(priority, "priority", PRIORITIES)
+        if priority is not None
+        else None
+    )
+    conn = store.conn
+    helpers.check_ref(conn, "staff", assignee_staff_id)
+    rows = helpers.query_dicts(
+        conn,
+        "SELECT id FROM helpdesk_tickets"
+        " WHERE (? IS NULL OR priority = ?) AND (? IS NULL OR assignee_staff_id = ?)"
+        " ORDER BY due_on, id",
+        (wanted_priority, wanted_priority, assignee_staff_id, assignee_staff_id),
+    )
+    presented = []
+    for row in rows:
+        ticket = ticket_detail(conn, int(row["id"]), as_of=day)
+        entry = _present_ticket_as_of(ticket, day)
+        if entry is not None and (wanted is None or entry["status"] == wanted):
+            presented.append(entry)
+    return presented
 
 
 list_updates = listing.row_lister(
@@ -255,11 +318,17 @@ list_updates = listing.row_lister(
 
 def _helpdesk_report_body(store: Store, day: date) -> Record:
     tickets = list_tickets(store, as_of=day)
+    for ticket in tickets:
+        ticket["updates"] = helpers.row_count(
+            store.conn,
+            "helpdesk_updates WHERE ticket_id = ? AND created_on <= ?",
+            (ticket["id"], day.isoformat()),
+        )
     entries = helpers.project_all(
         tickets,
         "ticket_id=id code category priority status reported_by_staff_id "
-        "assignee_staff_id it_system_id opened_on due_on resolved_on overdue age_days "
-        "updates",
+        "assignee_staff_id it_system_id opened_on due_on resolved_on closed_on overdue "
+        "age_days updates",
     )
     open_entries = [e for e in entries if e["status"] in OPEN_STATUSES]
     resolved = helpers.flagged(entries, "resolved_on")
@@ -298,4 +367,6 @@ def _helpdesk_report_body(store: Store, day: date) -> Record:
     }
 
 
-helpdesk_report = listing.report_maker(_helpdesk_report_body)
+def helpdesk_report(store: Store, *, as_of: object = None) -> Record:
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    return _helpdesk_report_body(store, day)

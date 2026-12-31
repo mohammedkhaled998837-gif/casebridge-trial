@@ -2,11 +2,40 @@
 
 ## Unreleased
 
+- A past-day QA report now stands on that day: a review scheduled
+  after the day is absent, one completed after it was still open
+  with no verdict, and a corrective action completed after it was
+  still open and overdue, so April closing and scheduling no longer
+  rewrite March's status, item and overdue figures.
+- A past-day helpdesk report now stands on that day: a ticket opened
+  after the day is absent, one resolved, closed or cancelled after
+  it was still open and overdue on it, and updates written after it
+  do not count, so April resolutions no longer rewrite March's open,
+  overdue and average-resolution figures.
+- A retention item on legal hold now still counts in the report's
+  due-within-window lookahead, so its approaching retain-until
+  date is not lost while the hold runs; it stays out of due-now
+  until the hold is released.
+
+- A partnership MOU filed after its period had already started no
+  longer vanishes from that period's report and attention list:
+  its expiry and review-overdue flags still show for the days its
+  period was running, even though the signing was recorded later.
+- A clinic choices file saved in a broken encoding is now refused
+  by name like every other unreadable choices file, so the today
+  page falls back to the device date and UTC instead of crashing.
+
 - A past-day retention report now stands on that day: an item whose
   retention clock started after the day is not in it, and archiving,
   destruction and legal-hold placement or release after the day
   have not happened in it, so April disposition no longer rewrites
   March's retained, held and destroyed figures.
+
+- A past-day governance report now stands on that day: a decision
+  implemented after the day was still approved and overdue on it,
+  a decision from a later meeting is absent, and a meeting held
+  after the day was still scheduled and upcoming on it. April
+  implementation and meetings no longer rewrite March's report.
 
 - A past-day partnership report now stands on that day: an MOU
   signed after the day reads as a draft on it, and a commitment
@@ -34,6 +63,12 @@
   reading the clinic choices: choices not entered yet still fall
   back to the device date, but a bug surfaces as itself instead
   of looking like "not set yet".
+- A past-day cleaning report now stands on that day: a schedule
+  starting after the day is absent, a visit completed after the
+  day reads scheduled on it with no minutes or quality yet, and
+  an issue resolved after the day is still open in it, so April
+  cleaning no longer rewrites March's completion, average minutes
+  or open-issue figures.
 
 - A past-day pathways report now keeps that day's uses: a use
   started after the day is absent, and one completed or abandoned

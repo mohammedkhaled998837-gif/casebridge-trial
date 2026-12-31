@@ -12,7 +12,7 @@ owner and due date before the review can close.
 from datetime import date
 from typing import Any
 
-from . import helpers, listing, validation
+from . import helpers, validation
 from .declared import label_map
 from .entries import OptText, Record
 from .errors import RuleError, StateError, ValidationError
@@ -96,16 +96,30 @@ def get_review(store: Store, review_id: int) -> Record:
     return review
 
 
-list_reviews = listing.row_lister(
-    "qa_reviews r JOIN matters m ON m.id = r.matter_id|r.scheduled_on, r.id|status:str? "
-    "reviewer_id:int? matter_id:int?",
-    "r.*, m.issue_area",
-    (
-        ("choice", "r.status", "status", validation.QA_REVIEW_STATUSES, "status"),
-        ("eq", "r.reviewer_id", "reviewer_id"),
-        ("eq", "r.matter_id", "matter_id"),
-    ),
-)
+def list_reviews(
+    store: Store,
+    *,
+    status: object = None,
+    reviewer_id: int | None = None,
+    matter_id: int | None = None,
+) -> list[Record]:
+    wanted = (
+        validation.require_choice(status, "status", validation.QA_REVIEW_STATUSES)
+        if status is not None
+        else None
+    )
+    rows = helpers.query_dicts(
+        store.conn,
+        "SELECT r.*, m.issue_area FROM qa_reviews r"
+        " JOIN matters m ON m.id = r.matter_id ORDER BY r.scheduled_on, r.id",
+    )
+    return [
+        row
+        for row in rows
+        if (wanted is None or row["status"] == wanted)
+        and (reviewer_id is None or row["reviewer_id"] == reviewer_id)
+        and (matter_id is None or row["matter_id"] == matter_id)
+    ]
 
 
 def record_item(
@@ -259,37 +273,108 @@ def close_review(store: Store, actor: str, review_id: int) -> Record:
         return get_review(store, review_id)
 
 
+def _present_review_as_of(review: Record, day: date, actions: list[Record]) -> Record | None:
+    """The review as it stood on ``day``, or None if not yet scheduled.
+
+    Starting and completing carry their own dates, so a review
+    completed after the day was still scheduled or in progress on it
+    and its overall verdict had not been given. Closing carries no
+    date of its own: a closed review whose corrective action was
+    completed after the day cannot have closed by the day (closing
+    refuses while an action is open), so it reads as
+    ``action_required``; otherwise the closed status stands, as no
+    recorded day says otherwise. Item results carry no recording
+    date, so they stand as recorded for reviews present on the day.
+    """
+    if str(review["scheduled_on"]) > day.isoformat():
+        return None
+    entry = dict(review)
+    if entry["started_on"] and str(entry["started_on"]) > day.isoformat():
+        entry["started_on"] = None
+    if entry["completed_on"] and str(entry["completed_on"]) > day.isoformat():
+        entry["completed_on"] = None
+        entry["overall"] = ""
+        entry["summary"] = ""
+        entry["status"] = "in_progress" if entry["started_on"] else "scheduled"
+    elif entry["status"] == "closed" and any(
+        action["completed_on"] and str(action["completed_on"]) > day.isoformat()
+        for action in actions
+    ):
+        entry["status"] = "action_required"
+    return entry
+
+
+def _present_action_as_of(action: Record, day: date) -> Record:
+    """The corrective action as it stood on ``day``.
+
+    An action completed after the day was still open on it, with no
+    completion date or note yet.
+    """
+    entry = dict(action)
+    if entry["completed_on"] and str(entry["completed_on"]) > day.isoformat():
+        entry["status"] = "open"
+        entry["completed_on"] = None
+        entry["completion_note"] = ""
+    return entry
+
+
 def _qa_report_body(store: Store, day: date) -> Record:
     conn = store.conn
-    by_status = helpers.group_counts(conn, "status", "qa_reviews")
-    item_results = helpers.group_counts(conn, "result", "qa_review_items")
-    scored = item_results.get("pass", 0) + item_results.get("fail", 0)
-    overdue_actions = helpers.query_dicts(
+    actions = helpers.query_dicts(
         conn,
         "SELECT a.*, r.matter_id FROM qa_actions a JOIN qa_reviews r ON r.id = a.review_id"
-        " WHERE a.status = 'open' AND a.due_on < ? ORDER BY a.due_on",
-        (day.isoformat(),),
+        " ORDER BY a.due_on, a.id",
     )
-    overdue_reviews = helpers.select_rows(
-        conn,
-        "qa_reviews WHERE status IN ('scheduled', 'in_progress') AND scheduled_on < ?"
-        " ORDER BY scheduled_on",
-        (day.isoformat(),),
-    )
+    actions_by_review: dict[int, list[Record]] = {}
+    for action in actions:
+        actions_by_review.setdefault(int(action["review_id"]), []).append(action)
+    reviews = []
+    for row in helpers.select_rows(conn, "qa_reviews ORDER BY scheduled_on, id"):
+        entry = _present_review_as_of(row, day, actions_by_review.get(int(row["id"]), []))
+        if entry is not None:
+            reviews.append(entry)
+    by_status: dict[str, int] = {}
+    for entry in reviews:
+        by_status[str(entry["status"])] = by_status.get(str(entry["status"]), 0) + 1
+    present_ids = {int(entry["id"]) for entry in reviews}
+    item_results: dict[str, int] = {}
+    for item in helpers.select_rows(conn, "qa_review_items ORDER BY id"):
+        if int(item["review_id"]) in present_ids:
+            result = str(item["result"])
+            item_results[result] = item_results.get(result, 0) + 1
+    scored = item_results.get("pass", 0) + item_results.get("fail", 0)
+    overdue_actions = [
+        presented
+        for action in actions
+        if int(action["review_id"]) in present_ids
+        and str(action["due_on"]) < day.isoformat()
+        and (presented := _present_action_as_of(action, day))["status"] == "open"
+    ]
+    overdue_reviews = [
+        entry
+        for entry in reviews
+        if entry["status"] in ("scheduled", "in_progress")
+        and str(entry["scheduled_on"]) < day.isoformat()
+    ]
     by_issue = helpers.query_dicts(
         conn,
         "SELECT m.issue_area, COUNT(*) AS reviews,"
         " SUM(CASE WHEN r.overall IN ('needs_improvement', 'unsatisfactory')"
         " THEN 1 ELSE 0 END) AS below_standard"
         " FROM qa_reviews r JOIN matters m ON m.id = r.matter_id"
-        " WHERE r.completed_on IS NOT NULL GROUP BY m.issue_area ORDER BY m.issue_area",
+        " WHERE r.completed_on IS NOT NULL AND r.completed_on <= ?"
+        " GROUP BY m.issue_area ORDER BY m.issue_area",
+        (day.isoformat(),),
     )
     unreviewed = helpers.query_dicts(
         conn,
         "SELECT m.id, m.issue_area, m.opened_on FROM matters m"
-        " WHERE m.status = 'open' AND NOT EXISTS"
-        " (SELECT 1 FROM qa_reviews r WHERE r.matter_id = m.id)"
+        " WHERE m.opened_on <= ?"
+        " AND (m.status = 'open' OR (m.closed_on IS NOT NULL AND m.closed_on > ?))"
+        " AND NOT EXISTS"
+        " (SELECT 1 FROM qa_reviews r WHERE r.matter_id = m.id AND r.scheduled_on <= ?)"
         " ORDER BY m.opened_on LIMIT 50",
+        (day.isoformat(), day.isoformat(), day.isoformat()),
     )
     return {
         "as_of": day.isoformat(),
@@ -303,7 +388,9 @@ def _qa_report_body(store: Store, day: date) -> Record:
     }
 
 
-qa_report = listing.report_maker(_qa_report_body)
+def qa_report(store: Store, *, as_of: object = None) -> Record:
+    day = validation.parse_date(as_of, "as_of") if as_of is not None else date.today()
+    return _qa_report_body(store, day)
 
 
 def schedule_sample(

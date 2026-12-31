@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import pytest
 
 from casebridge import settings
+from casebridge.errors import ValidationError
 from casebridge.screen_today import _zone
 from casebridge.settings import clinic_day_bounds
 
@@ -42,7 +43,10 @@ def test_zone_fallback_is_timezone_utc_not_zoneinfo() -> None:
     assert _zone(empty) is timezone.utc
 
     def no_choices() -> SimpleNamespace:
-        raise RuntimeError("choices not entered yet")
+        # The real program raises a named CasebridgeError (here
+        # ValidationError from load_user_choices) when choices are
+        # not entered yet; an unexpected error must still surface.
+        raise ValidationError("choices not entered yet")
 
     assert _zone(SimpleNamespace(choices=no_choices)) is timezone.utc
 

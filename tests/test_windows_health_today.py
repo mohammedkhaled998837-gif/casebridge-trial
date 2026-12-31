@@ -13,7 +13,8 @@ import os
 from datetime import date, timezone
 from types import SimpleNamespace
 
-from casebridge import observability
+from casebridge import observability, settings
+from casebridge.errors import ValidationError
 from casebridge.screen_today import _today, _zone
 from casebridge.store import private_file_mode_decision
 
@@ -48,11 +49,26 @@ def test_health_windows_mode_0666_is_not_degraded(clinic, monkeypatch):
 
 def test_today_and_zone_survive_unentered_choices() -> None:
     def no_choices() -> SimpleNamespace:
-        raise RuntimeError("choices not entered yet")
+        # The real program raises a named CasebridgeError (here
+        # ValidationError from load_user_choices) when choices are
+        # not entered yet; an unexpected error must still surface.
+        raise ValidationError("choices not entered yet")
 
     screen = SimpleNamespace(choices=no_choices)
     assert _zone(screen) is timezone.utc
     assert _today(screen) == date.today()
+
+
+def test_today_and_zone_survive_corrupt_choices_file(tmp_path) -> None:
+    # A choices file that is corrupt JSON, or saved in a broken
+    # encoding, is a named CasebridgeError from load_user_choices,
+    # so the today page falls back instead of crashing.
+    for raw in (b"{not json", b"\xff\xfe{\x00"):
+        path = tmp_path / "choices.json"
+        path.write_bytes(raw)
+        screen = SimpleNamespace(choices=lambda p=path: settings.load_user_choices(p))
+        assert _zone(screen) is timezone.utc
+        assert _today(screen) == date.today()
 
 
 def test_today_and_zone_survive_unresolvable_zone() -> None:

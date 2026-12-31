@@ -162,8 +162,8 @@ points (within +10, over −20). See `docs/waitlist-and-deadlines.md`.
 | `grant-transition ID --to STATUS [--starts-on] [--ends-on] [--reporting-due-on]` | applied/awarded/active/closed/rejected |
 | `grant-budget ID --category --allocated-cents` | Set category allocation (never over-allocates) |
 | `grant-virement ID --from-category --to-category --amount-cents --reason` | Move allocation between categories (total unchanged) |
-| `grant-expense ID --category --amount-cents --spent-on --description [--approved-by]` | Expense within category/total ceilings |
-| `grant-expense-correct ID --amount-cents --reason` | Replace an expense amount today and retain its purchase date |
+| `grant-expense ID --category --amount-cents --spent-on --description [--approved-by] [--replaces ID] [--separate]` | Expense within category/total ceilings |
+| `grant-expense-correct ID --reason [--amount-cents] [--category] [--description]` | Correct an expense from today and keep its purchase date |
 | `grant-expense-void ID --reason [--voided-on]` | Void an expense (kept for audit) |
 | `grant-expenses ID [--include-voided]` | List expenses |
 | `grant-payment-schedule ID --amount-cents --due-on [--reference] [--note]` | Schedule an instalment (total capped at grant amount) |
@@ -803,8 +803,8 @@ See `docs/rooms-appraisals-travel-keys.md`.
 
 | `petty-float-add --code --custodian-staff-id --limit-cents [--premises-id] [--opened-on] [--note]` | Petty cash float with named custodian |
 | `petty-float-close ID [--on] [--note]` | Close empty, fully reconciled float |
-| `petty-transaction --float-id --kind --amount-cents [--category] [--description] [--receipt-ref]` | Top-up/spend/refund (balance derived) |
-| `petty-transaction-correct ID --amount-cents --reason` | Replace a transaction amount today |
+| `petty-transaction --float-id --kind --amount-cents [--category] [--description] [--receipt-ref] [--replaces ID] [--separate]` | Top-up/spend/refund (balance derived) |
+| `petty-transaction-correct ID --reason [--amount-cents] [--category] [--description]` | Correct a transaction from today |
 | `petty-transaction-void ID --reason [--voided-on]` | Void a transaction |
 | `petty-reconcile --float-id --counted-cents --counter-staff-id [--counted-on]` | Independent count (never custodian) |
 | `petty-variance-resolve ID --resolution-note [--on]` | Resolve reconciliation variance |

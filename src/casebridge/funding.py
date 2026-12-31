@@ -361,6 +361,8 @@ def add_expense(
     spent_on: object,
     description: str,
     approved_by: int | None = None,
+    replaces: int | None = None,
+    separate: bool = False,
 ) -> Record:
     actor = helpers.require_actor(actor)
     category = budget_category(category)
@@ -368,7 +370,7 @@ def add_expense(
     spent = validation.parse_date(spent_on, "spent_on")
     description = validation.require_text(description, "description", max_len=500)
     with store.write() as conn:
-        link = manual_link(conn, grant_id, spent, category, description)
+        link = manual_link(conn, grant_id, spent, category, description, (replaces, separate))
         return _post_expense(
             conn, actor, grant_id, category, amount_cents, spent, description, approved_by, link
         )

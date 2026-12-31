@@ -6,12 +6,14 @@ flags. Keep the original report and the choices used to prepare it.
 
 ## Corrections
 
-Use the ID of the expense or cash transaction and give the full corrected
-amount. The following examples assume a currency with two decimal places.
+Use the ID of the expense or cash transaction and give what is wrong: the
+full corrected amount, the category or the description. What you leave out
+stays as it was. The examples assume a currency with two decimal places.
 
 ```text
 grant-expense-correct 1 --amount-cents 1150 --reason "Amount on receipt"
 petty-transaction-correct 3 --amount-cents 5.70 --reason "Amount on receipt"
+grant-expense-correct 2 --category staff --reason "Wrong budget line"
 ```
 
 The original row remains visible. The replacement has the same purchase
@@ -29,8 +31,14 @@ A plain void is still available for an entry that should disappear from
 the void date onward. A matching backdated repeat after a single void on
 the current day can be linked automatically. The match uses the grant or
 float, purchase date, description, category and, for cash, movement kind.
-If the program cannot choose safely, check the original ID and use the
-correction command it names.
+
+Any other backdated entry is held back when a voided entry of the same
+grant or float has no replacement yet and has the same purchase date, the
+same description or the same receipt. Answer with `--replaces ID` if it is
+that purchase typed again, for example in other words, on another budget
+line or with the right purchase date. It then counts from today. Answer
+with `--separate` if it is another purchase. It then counts from its own
+purchase date.
 
 Disbursement and client expense reversals stay on the same record.
 Record the replacement decision or payment on or after the reversal.

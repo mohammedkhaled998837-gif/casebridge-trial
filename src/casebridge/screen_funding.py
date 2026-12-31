@@ -34,6 +34,8 @@ def page_funding(screen: Any, ctx: dict[str, Any]) -> str:
 <label>Amount (75 = 75.00 whole units) <input name="amount_cents" step="any" required></label>
 <label>Payment date <input name="spent_on" required></label>
 <label>Description <input name="description" required></label>
+<label>Replaces voided cost number <input name="replaces"></label>
+<label><input type="checkbox" name="separate" value="yes"> Separate purchase</label>
 <button>Grant cost</button></form>
 <form method="post" action="/volunteer"><input type="hidden" name="token" value="{token}">
 <label>Volunteer name <input name="full_name" required></label>
@@ -99,6 +101,8 @@ def handle_funding(
             amount_cents=_money_field(form, "amount_cents", _grant_currency(screen, form)),
             spent_on=form["spent_on"],
             description=form["description"],
+            replaces=_int_field(form, "replaces") if form.get("replaces", "").strip() else None,
+            separate=form.get("separate") == "yes",
         )
         return f"grant expense id={result['id']}"
     if path == "/volunteer":

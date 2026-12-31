@@ -47,7 +47,7 @@ COMMANDS = groups(
         grant-budget=set_budget_line: set a grant budget category allocation
         grant-virement=vire_budget: move budget allocation between categories
         grant-expense=add_expense: record an expense against a grant
-        grant-expense-correct=correct_expense: replace an amount today, retaining the purchase day
+        grant-expense-correct=correct_expense: correct amount, category or words from today
         grant-expense-void: void an expense (kept for audit)
         grant-expenses=list_expenses: list grant expenses
         grant-payment-schedule: schedule a funder instalment | defaults reference=;note=

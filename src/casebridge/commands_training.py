@@ -13,7 +13,7 @@ COMMANDS = groups(
         petty-float-add: add a petty cash float with a named custodian
         petty-float-close: close an empty, fully reconciled float
         petty-transaction=record_transaction: record a top-up, spend or refund
-        petty-transaction-correct=correct_transaction: replace an amount today on the same float
+        petty-transaction-correct=correct_transaction: correct amount, category or words from today
         petty-transaction-void: void a petty cash transaction with a reason
         petty-reconcile=reconcile_float: independent count of a float (never the custodian)
         petty-variance-resolve: resolve a reconciliation variance with a note

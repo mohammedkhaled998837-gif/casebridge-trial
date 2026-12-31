@@ -4,7 +4,11 @@
 
 - `grant-expense-correct` and `petty-transaction-correct` replace an
   amount and post the difference on the day of the correction. A
-  report for an earlier day keeps the figure it had.
+  report for an earlier day keeps the figure it had. They correct a
+  wrong category or description the same way.
+- An entry that may be a voided one typed again is held back until the
+  clerk says `--replaces ID` or `--separate`, so a closed month never
+  counts one purchase twice.
 - A refunded gift shows the Gift Aid to give back until
   `gift-aid-claim-return` records it, in parts if needed. The claim
   can still be paid in full, paid reduced or rejected.

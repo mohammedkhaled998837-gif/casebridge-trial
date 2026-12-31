@@ -127,12 +127,12 @@ def _option_value(tokens: list[str], name: str) -> str:
 
 
 def _first_positional(tokens: list[str]) -> str:
-    """Grant money commands have one value per option, in either order."""
+    """Grant money commands have one value per option, except --separate."""
     iterator = iter(tokens)
     for token in iterator:
         if not token.startswith("-"):
             return token
-        if "=" not in token:
+        if "=" not in token and not (len(token) > 3 and "--separate".startswith(token)):
             next(iterator, None)
     return ""
 

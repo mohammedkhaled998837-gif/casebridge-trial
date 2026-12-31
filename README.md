@@ -417,13 +417,18 @@ thin CLI with no domain rules. Details in `docs/architecture.md`.
 See [Reading a closed month](docs/period-reports.md) for worked figures,
 report dates and what can be recovered from older files.
 
-Use `grant-expense-correct ID --amount-cents AMOUNT --reason REASON` or
-`petty-transaction-correct ID --amount-cents AMOUNT --reason REASON`.
-Enter the new full amount. The replacement links to the previous row
-and keeps its purchase date. Its posting and the reversal both take
-effect today. Reusing the original ID follows the chain. A matching
-backdated repeat of a single void today links automatically. For an
-ambiguous repeat, use the correction command with the exact ID.
+Use `grant-expense-correct ID --reason REASON` or
+`petty-transaction-correct ID --reason REASON`, with what is wrong:
+`--amount-cents` (the new full amount), `--category` or `--description`.
+The replacement links to the previous row and keeps its purchase date.
+Its posting and the reversal both take effect today, on their budget
+lines too. Reusing the original ID follows the chain.
+
+If you void an entry and type it again with an earlier purchase date,
+the same words link by themselves on the day of the void. Otherwise the
+program asks: add `--replaces ID` if it is the same purchase, or
+`--separate` if it is another one. The grant cost form on the screen has
+the same two fields.
 
 A refund removes a gift from a draft. For a submitted or paid claim,
 check `report-gift-aid` for the claim reference and repayment due.

@@ -206,8 +206,11 @@ def record_transaction(
     description: str = "",
     receipt_ref: str = "",
     note: str = "",
+    replaces: int | None = None,
+    separate: bool = False,
 ) -> entries.Record:
     actor = helpers.require_actor(actor)
+    answer = (replaces, separate)
     kind = validation.require_choice(kind, "kind", TRANSACTION_KINDS)
     category = validation.require_choice(category, "category", CATEGORIES)
     amount_cents = validation.require_int(
@@ -226,7 +229,7 @@ def record_transaction(
         if petty["status"] != "active":
             raise StateError(f"float {float_id} is closed")
         link = manual_link(
-            conn, float_id, day, category, description, kind=kind, receipt_ref=receipt_ref
+            conn, float_id, day, category, description, answer, kind=kind, receipt_ref=receipt_ref
         )
         day_posted = validation.today() if link else day
         if staff_id is not None:

@@ -1,42 +1,42 @@
-import inspect
 import os
 import shutil
+import sqlite3
 import stat
 import threading
-from datetime import date
 from pathlib import Path
 
+import desk_day
 import pytest
 
-from casebridge import intakes, settings, validation
-from casebridge.store import Store, private_file_mode_decision
+# Before the program or any test module is imported: every
+# date.today()/datetime.now() reached during a test, in the tests
+# and in the program's own default days, reads the one desk clock
+# (tests/desk_day.py) instead of the machine calendar, so the
+# suite passes on any day it is run.
+desk_day.install()
+
+from casebridge import intakes, settings, validation  # noqa: E402
+from casebridge.store import Store, private_file_mode_decision  # noqa: E402
 
 ACTOR = "coordinator"
 
-# Old scenario tests write happened events in 2027 (the last is in
-# 2027); pinning the program's one today() just after them keeps
-# those scenarios recording what they wrote. Dates in 2028 and
-# later in the tests are plans and expiries, which must stay in
-# the future, so the pin stops at 2028-01-01. Tests whose name or
-# file says "future" are the future-rejection tests themselves:
-# they run on the real today, unpinned.
-PINNED_TODAY = date(2028, 1, 1)
-
 
 @pytest.fixture(autouse=True)
-def pin_today(request, monkeypatch):
-    try:
-        source = inspect.getsource(request.function)
-    except (OSError, TypeError):
-        source = ""
-    if (
-        "future" in request.node.name
-        or "future" in request.node.path.name
-        or "future" in source.lower()
-    ):
-        yield
-        return
-    monkeypatch.setattr(validation, "today", lambda: PINNED_TODAY)
+def desk_clock(monkeypatch):
+    """Stand every clock in the test on the desk day.
+
+    The program's one today() starts from the desk day, the desk
+    clock restarts at 09:00 for each test and keeps moving while
+    it runs, and SQLite's own date('now') reads the same clock.
+    """
+    desk_day.reset_clock()
+    monkeypatch.setattr(validation, "today", desk_day.today)
+    real_connect = sqlite3.connect
+
+    def connect(*args, factory=None, **kwargs):
+        return real_connect(*args, factory=desk_day.desk_connection_class(factory), **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
     yield
 
 

@@ -216,6 +216,25 @@ def invoice_detail(conn: Conn, invoice_id: int, *, as_of: date | None = None) ->
     return invoice
 
 
+def _credit_headroom_cents(conn: Conn, order_id: int, *, exclude_id: int | None = None) -> int:
+    """Paid money a credit note may still correct on this order.
+
+    Positive paid invoices are what the supplier actually received;
+    credit notes already recorded (not disputed) have used part of
+    that, so a second correction may only add its new difference.
+    """
+    rows = helpers.select_rows(conn, "supplier_invoices WHERE purchase_order_id = ?", (order_id,))
+    paid_positive = sum(
+        int(i["amount_cents"]) for i in rows if i["status"] == "paid" and int(i["amount_cents"]) > 0
+    )
+    credits = -sum(
+        int(i["amount_cents"])
+        for i in rows
+        if int(i["amount_cents"]) < 0 and i["status"] != "disputed" and int(i["id"]) != exclude_id
+    )
+    return paid_positive - credits
+
+
 def add_invoice(
     store: Store,
     actor: str,
@@ -227,8 +246,23 @@ def add_invoice(
     due_on: object = None,
     variance_note: str = "",
 ) -> Record:
+    """Record an invoice, or a credit note correcting a paid one.
+
+    A negative amount is a credit note (money case 13): the
+    quantity turned out smaller after the invoice was paid, so
+    only the difference is recorded, dated the correction day,
+    with a variance note saying what changed. The paid invoice
+    and its month stay unchanged; approving and paying the
+    credit note puts the dated difference line at the supplier.
+    Cumulative credits may not exceed what was actually paid, so
+    a second correction adds only the new difference.
+    """
     actor, invoice_ref = helpers.actor_text(actor, invoice_ref, "invoice_ref", 120)
-    amount_cents = validation.require_int(amount_cents, "amount_cents", minimum=1, maximum=10**12)
+    amount_cents = validation.require_int(
+        amount_cents, "amount_cents", minimum=-(10**12), maximum=10**12
+    )
+    if amount_cents == 0:
+        raise ValidationError("amount_cents must not be zero")
     received = (
         validation.parse_date(received_on, "received_on")
         if received_on is not None
@@ -255,7 +289,34 @@ def add_invoice(
         if duplicate is not None:
             raise RuleError(f"invoice reference {invoice_ref!r} already recorded for this supplier")
         detail = order_detail(conn, purchase_order_id)
-        if (
+        if amount_cents < 0:
+            blockers = []
+            if not variance_note:
+                blockers.append("a variance_note explaining the quantity correction is required")
+            paid_days = [
+                date.fromisoformat(str(i["paid_on"]))
+                for i in detail["invoices"]
+                if i["status"] == "paid" and int(i["amount_cents"]) > 0 and i.get("paid_on")
+            ]
+            if not paid_days:
+                blockers.append(
+                    "no paid invoice on this order to correct; dispute the unpaid invoice instead"
+                )
+            elif received < max(paid_days):
+                blockers.append(
+                    f"received_on {received.isoformat()} is before the payment"
+                    f" on {max(paid_days).isoformat()};"
+                    " date the credit note the correction day"
+                )
+            headroom = _credit_headroom_cents(conn, purchase_order_id)
+            if -amount_cents > headroom:
+                blockers.append(
+                    f"credit {-amount_cents} exceeds the {headroom} cents"
+                    " still paid on this order after earlier corrections"
+                )
+            if blockers:
+                raise RuleError("credit note refused: " + "; ".join(blockers))
+        elif (
             int(detail["invoiced_cents"]) + amount_cents > int(order["amount_cents"])
             and not variance_note
         ):
@@ -312,7 +373,27 @@ def transition_invoice(
             "paid": (),
         }[current]
         if to_status not in allowed:
+            if current == "paid":
+                raise StateError(
+                    f"invoice {invoice_id} is paid; cannot move to {to_status};"
+                    " the paid invoice and its month stay unchanged;"
+                    " record a quantity correction as a dated credit note with"
+                    " invoice-add --amount-cents -<difference>"
+                    " --received-on <correction day>"
+                    " --variance-note '<what changed>',"
+                    " then approve and pay the credit note"
+                )
             raise StateError(f"invoice {invoice_id} is {current}; cannot move to {to_status}")
+        if current == "disputed" and to_status == "received" and int(invoice["amount_cents"]) < 0:
+            headroom = _credit_headroom_cents(
+                conn, int(invoice["purchase_order_id"]), exclude_id=invoice_id
+            )
+            if -int(invoice["amount_cents"]) > headroom:
+                raise RuleError(
+                    f"credit note {-int(invoice['amount_cents'])} exceeds the"
+                    f" {headroom} cents still paid on this order"
+                    " after earlier corrections; it stays disputed"
+                )
         received_on = date.fromisoformat(str(invoice["received_on"]))
         if day < received_on:
             raise ValidationError(

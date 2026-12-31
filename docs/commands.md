@@ -607,7 +607,7 @@ See `docs/probono-limitation-complaints-milestones.md`.
 | `purchase-order-approve ID --approved-by-staff-id [--on]` | Approve (never the requester) |
 | `purchase-order-transition ID --status [--on]` | Received, or cancel with no live invoices |
 | `purchase-order-list [--supplier-id] [--status]` | Orders with invoiced/paid/remaining |
-| `invoice-add --purchase-order-id --invoice-ref --amount-cents [--received-on] [--due-on] [--variance-note]` | Invoice matched to order (variance note over value) |
+| `invoice-add --purchase-order-id --invoice-ref --amount-cents [--received-on] [--due-on] [--variance-note]` | Invoice matched to order (variance note over value); a negative amount is a dated credit note correcting a paid invoice by the difference only, variance note required, capped at what was paid |
 | `invoice-transition ID --status [--approved-by-staff-id] [--on] [--dispute-note]` | Approve (not requester)/pay/dispute/return |
 | `invoice-list [--status] [--as-of]` | Supplier invoices with overdue flags |
 | `report-procurement [--as-of]` | Notice posture, commitments, unpaid/overdue invoices, spend by category |

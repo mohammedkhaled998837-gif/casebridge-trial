@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Undoing a payment or a decision on the screen now takes an
+  optional undo date (blank means today), so a reversal that
+  happened on an earlier day records on that day and paying or
+  deciding again afterwards is no longer refused for predating a
+  reversal the screen had dated today.
+
+- A quantity that turns out smaller after a supplier invoice was
+  paid can now be corrected: `invoice-add` with a negative amount
+  records a dated credit note for the difference only, with a
+  variance note, capped at what was actually paid on the order,
+  so a second correction adds only the new difference. Approving
+  and paying it puts the dated line at the supplier; the paid
+  invoice and its month stay unchanged, and disputing a paid
+  invoice now names this command instead of dead-ending.
+
 - A backdated petty-cash movement now has to fit every day from
   its own day onward: a spend dated before its top-up no longer
   leaves that earlier day below zero, and a backdated top-up no

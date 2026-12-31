@@ -1,9 +1,9 @@
 """The pinned today() reaches intake refusal; the clinic day still rules.
 
-Hand numbers: conftest pins validation.today() to 2028-01-01, so an
-intake received 2027-05-20 (and corrected to 2027-05-21) records,
-while 2028-01-02, the day after the pin, is still refused. Without
-the pin, the clinic's own day is the limit both ways: clinic on
+Hand numbers: conftest stands validation.today() on the desk day
+2027-05-21 (tests/desk_day.py), so an intake received 2027-05-20
+(and corrected to 2027-05-21) records, while 2028-01-02 is still
+refused. The clinic's own day is the limit both ways: clinic on
 2026-01-06 accepts 2026-01-06 and refuses 2026-01-07, and a clinic
 still on 2026-01-05 refuses 2026-01-06 even though the device day
 is later.

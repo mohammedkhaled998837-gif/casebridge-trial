@@ -82,8 +82,8 @@ def test_screen_payment_cancel_returns_balance_exactly(tmp_path):
     assert paid["expense_approved_unpaid_cents"] == 0
     assert paid["outstanding_cents"] == 4800
 
-    h("/reverse-disbursement-payment", disbursement_id="1", reason="wrong amount")
-    h("/reverse-expense-payment", claim_id="1", reason="paid twice in bank")
+    h("/reverse-disbursement-payment", disbursement_id="1", reason="wrong amount", on="2026-01-12")
+    h("/reverse-expense-payment", claim_id="1", reason="paid twice in bank", on="2026-01-12")
     after = _totals(screen)
     for key in (
         "approved_unpaid_cents",
@@ -97,9 +97,9 @@ def test_screen_payment_cancel_returns_balance_exactly(tmp_path):
 
     # A second undo of the same payment is refused, totals unchanged.
     with pytest.raises(CasebridgeError, match="not paid"):
-        h("/reverse-disbursement-payment", disbursement_id="1", reason="again")
+        h("/reverse-disbursement-payment", disbursement_id="1", reason="again", on="2026-01-12")
     with pytest.raises(CasebridgeError, match="not paid"):
-        h("/reverse-expense-payment", claim_id="1", reason="again")
+        h("/reverse-expense-payment", claim_id="1", reason="again", on="2026-01-12")
     assert _totals(screen)["paid_cents"] == 0
 
     # Paying again after the undo works once, never twice.

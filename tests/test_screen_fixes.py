@@ -622,7 +622,7 @@ def test_task70_every_action_editable_or_reversible(clinic, tmp_path):
         on="2026-08-10",
         note="mistake",
     )
-    h("/reverse-expense-decision", claim_id="1", reason="wrong claim")
+    h("/reverse-expense-decision", claim_id="1", reason="wrong claim", on="2026-08-10")
     h(
         "/expense-decide",
         claim_id="1",
@@ -632,7 +632,7 @@ def test_task70_every_action_editable_or_reversible(clinic, tmp_path):
         note="",
     )
     h("/expense-pay", claim_id="1", on="2026-08-11")
-    h("/reverse-expense-payment", claim_id="1", reason="paid twice in bank")
+    h("/reverse-expense-payment", claim_id="1", reason="paid twice in bank", on="2026-08-11")
     from casebridge import expense_claims
 
     assert expense_claims.list_expense_claims(screen.store)[0]["status"] == "approved"
@@ -653,8 +653,8 @@ def test_task70_every_action_editable_or_reversible(clinic, tmp_path):
         note="",
     )
     h("/pay", disbursement_id="1", on="2026-08-11")
-    h("/reverse-disbursement-payment", disbursement_id="1", reason="wrong amount")
-    h("/reverse-disbursement-decision", disbursement_id="1", reason="recheck")
+    h("/reverse-disbursement-payment", disbursement_id="1", reason="wrong amount", on="2026-08-11")
+    h("/reverse-disbursement-decision", disbursement_id="1", reason="recheck", on="2026-08-11")
     from casebridge import disbursements
 
     assert disbursements.list_disbursements(screen.store)[0]["status"] == "requested"

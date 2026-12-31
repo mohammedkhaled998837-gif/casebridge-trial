@@ -76,21 +76,25 @@ def page_edit(screen: Any, ctx: dict[str, Any]) -> str:
 <input type="hidden" name="token" value="{token}">
 <label>Cost claim <input name="claim_id" required></label>
 <label>Undo reason <input name="reason" required></label>
+<label>Undo date (blank = today) <input name="on" placeholder="2026-01-12"></label>
 <button>Undo cost decision</button></form>
 <form method="post" action="/reverse-expense-payment">
 <input type="hidden" name="token" value="{token}">
 <label>Paid claim <input name="claim_id" required></label>
 <label>Undo reason <input name="reason" required></label>
+<label>Undo date (blank = today) <input name="on" placeholder="2026-01-12"></label>
 <button>Undo cost payment</button></form>
 <form method="post" action="/reverse-disbursement-decision">
 <input type="hidden" name="token" value="{token}">
 <label>Payment <input name="disbursement_id" required></label>
 <label>Undo reason <input name="reason" required></label>
+<label>Undo date (blank = today) <input name="on" placeholder="2026-01-12"></label>
 <button>Undo payment decision</button></form>
 <form method="post" action="/reverse-disbursement-payment">
 <input type="hidden" name="token" value="{token}">
 <label>Paid payment <input name="disbursement_id" required></label>
 <label>Undo reason <input name="reason" required></label>
+<label>Undo date (blank = today) <input name="on" placeholder="2026-01-12"></label>
 <button>Undo payment</button></form>"""
 
 

@@ -156,22 +156,38 @@ def handle_expense(
         return f"disbursement id={paid['id']} status={paid['status']}"
     if path == "/reverse-expense-decision":
         claim = expense_claims.reverse_expense_decision(
-            screen.store, actor, _int_field(form, "claim_id"), reason=form["reason"]
+            screen.store,
+            actor,
+            _int_field(form, "claim_id"),
+            reason=form["reason"],
+            on=form.get("on") or None,
         )
         return f"expense id={claim['id']} status={claim['status']}"
     if path == "/reverse-expense-payment":
         claim = expense_claims.reverse_expense_payment(
-            screen.store, actor, _int_field(form, "claim_id"), reason=form["reason"]
+            screen.store,
+            actor,
+            _int_field(form, "claim_id"),
+            reason=form["reason"],
+            on=form.get("on") or None,
         )
         return f"expense id={claim['id']} status={claim['status']}"
     if path == "/reverse-disbursement-decision":
         item = disbursements.reverse_disbursement_decision(
-            screen.store, actor, _int_field(form, "disbursement_id"), reason=form["reason"]
+            screen.store,
+            actor,
+            _int_field(form, "disbursement_id"),
+            reason=form["reason"],
+            on=form.get("on") or None,
         )
         return f"disbursement id={item['id']} status={item['status']}"
     if path == "/reverse-disbursement-payment":
         item = disbursements.reverse_disbursement_payment(
-            screen.store, actor, _int_field(form, "disbursement_id"), reason=form["reason"]
+            screen.store,
+            actor,
+            _int_field(form, "disbursement_id"),
+            reason=form["reason"],
+            on=form.get("on") or None,
         )
         return f"disbursement id={item['id']} status={item['status']}"
     return None

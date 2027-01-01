@@ -262,10 +262,20 @@ list_contracts = listing.detail_lister(
 )
 
 
+def _runs_on(contract: Record, day: date) -> bool:
+    """From its first day to its last, or on past it when it renews itself."""
+    if contract["status"] not in ("active", "notice_given"):
+        return False
+    renews = contract["auto_renew"] and contract["status"] == "active"
+    return str(contract["starts_on"]) <= day.isoformat() and (
+        renews or int(contract["days_to_end"]) >= 0
+    )
+
+
 def contracts_report_rows(store: Store, day: date) -> Record:
     """Contract posture used by the procurement report."""
     contracts = list_contracts(store, as_of=day)
-    active = [c for c in contracts if c["status"] in ("active", "notice_given")]
+    active = [c for c in contracts if _runs_on(c, day)]
     return {
         "active_contracts": active,
         "notice_overdue": [c for c in contracts if c["notice_overdue"]],

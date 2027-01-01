@@ -194,3 +194,55 @@ def test_report_gaps_and_stale_claims(clinic):
     expired = insurance.insurance_report(store, as_of="2027-02-01")
     assert expired["totals"]["expired_but_active"] == 1
     assert "professional_indemnity" in expired["coverage_gaps"]
+
+
+def test_cover_counts_from_its_first_day(clinic):
+    store = clinic["store"]
+    current = _active(clinic)
+    renewal = insurance.renew_policy(
+        store,
+        ACTOR,
+        current["id"],
+        policy_ref="PI-2027",
+        starts_on="2027-01-01",
+        ends_on="2027-12-31",
+        premium_cents=260_000,
+    )
+    later = _policy(
+        clinic,
+        policy_ref="EL-2027",
+        cover_type="employers_liability",
+        starts_on="2027-02-01",
+        ends_on="2028-01-31",
+        premium_cents=50_000,
+    )
+    for policy in (renewal, later):
+        insurance.transition_policy(store, ACTOR, policy["id"], to_status="active", on="2026-01-02")
+
+    def found(day):
+        report = insurance.insurance_report(store, as_of=day)
+        return report["totals"]["active_premium_cents"], report["coverage_gaps"]
+
+    both = ["public_liability", "employers_liability"]
+    assert found("2026-12-10") == (240_000, both)
+    assert found("2027-01-01") == (260_000, both)
+    assert found("2027-02-01") == (310_000, ["public_liability"])
+
+
+def test_a_policy_replaced_early_covers_until_the_renewal_starts(clinic):
+    store = clinic["store"]
+    current = _active(clinic)
+    renewal = insurance.renew_policy(
+        store,
+        ACTOR,
+        current["id"],
+        policy_ref="PI-2026B",
+        starts_on="2026-07-01",
+        ends_on="2027-06-30",
+        premium_cents=260_000,
+    )
+    insurance.transition_policy(store, ACTOR, renewal["id"], to_status="active", on="2026-01-02")
+    for day, premium in (("2026-06-30", 240_000), ("2026-07-01", 260_000)):
+        report = insurance.insurance_report(store, as_of=day)
+        assert report["totals"]["active_premium_cents"] == premium
+        assert "professional_indemnity" not in report["coverage_gaps"]

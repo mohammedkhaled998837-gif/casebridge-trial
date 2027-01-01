@@ -255,6 +255,24 @@ list_policies = listing.detail_lister(
 )
 
 
+def _in_force(policy: Record, policies: list[Record], day: date) -> bool:
+    """Whether the policy covers this day.
+
+    A renewal is activated before it starts. Until its first day the policy it
+    replaces still covers, and the renewal doesn't count yet.
+    """
+    if not str(policy["starts_on"]) <= day.isoformat() <= str(policy["ends_on"]):
+        return False
+    if policy["status"] == "active":
+        return True
+    return policy["status"] == "superseded" and any(
+        later["supersedes_id"] == policy["id"]
+        and later["status"] == "active"
+        and str(later["starts_on"]) > day.isoformat()
+        for later in policies
+    )
+
+
 def claim_detail(conn: Conn, claim_id: int, *, as_of: date | None = None) -> Record:
     claim = helpers.row_dict(helpers.get_row(conn, "insurance_claims", claim_id))
     day = as_of or date.today()
@@ -415,7 +433,7 @@ def _insurance_report_body(store: Store, day: date) -> Record:
         for claim in list_claims(store, as_of=day)
         if date.fromisoformat(str(claim["reported_on"])) <= day
     ]
-    active = [p for p in policies if p["status"] == "active" and not p["expired_but_active"]]
+    active = [p for p in policies if _in_force(p, policies, day)]
     active_cover = {str(p["cover_type"]) for p in active}
     gaps = [cover for cover in EXPECTED_COVER if cover not in active_cover]
     open_claims = [c for c in claims if c["open"]]

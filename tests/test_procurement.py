@@ -1,5 +1,7 @@
 """Procurement: contracts notice, segregation, invoice matching, report."""
 
+from datetime import date
+
 import pytest
 
 from casebridge import procurement, procurement_orders
@@ -177,3 +179,42 @@ def test_invoice_dispute_and_report(clinic):
     assert back["status"] == "received"
     listed = procurement.list_suppliers(store, status="active")
     assert listed[0]["open_purchase_orders"] == 1
+
+
+def test_a_contract_counts_from_its_first_day(clinic):
+    store = clinic["store"]
+    supplier = procurement.add_supplier(store, ACTOR, name="City Interpreters Ltd")
+    for start, end, value in (
+        ("2026-01-01", "2026-12-31", 1_200_000),
+        ("2027-01-01", "2027-12-31", 1_300_000),
+    ):
+        contract = procurement.add_contract(
+            store,
+            ACTOR,
+            supplier_id=supplier["id"],
+            title=f"Interpreting from {start}",
+            starts_on=start,
+            ends_on=end,
+            annual_value_cents=value,
+        )
+        procurement.transition_contract(
+            store, ACTOR, contract["id"], to_status="active", on="2026-01-02"
+        )
+    for day, value in ((date(2026, 12, 10), 1_200_000), (date(2027, 1, 2), 1_300_000)):
+        rows = procurement.contracts_report_rows(store, day)
+        assert (len(rows["active_contracts"]), rows["annual_value_cents"]) == (1, value)
+    rolling = procurement.add_contract(
+        store,
+        ACTOR,
+        supplier_id=supplier["id"],
+        title="Water",
+        starts_on="2026-01-01",
+        ends_on="2026-12-31",
+        annual_value_cents=50_000,
+        auto_renew=True,
+    )
+    procurement.transition_contract(
+        store, ACTOR, rolling["id"], to_status="active", on="2026-01-02"
+    )
+    rows = procurement.contracts_report_rows(store, date(2027, 1, 2))
+    assert rows["annual_value_cents"] == 1_350_000

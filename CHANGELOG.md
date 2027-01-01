@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.87.1
+
+- `report-insurance` counts a policy from its first day. Before, a renewal
+  activated early was added to the premium of the policy it follows, and
+  cover that starts later hid a gap of today. A policy that was replaced
+  early still counts until the renewal starts.
+- `report-procurement` counts a supplier contract, and its yearly value,
+  from its first day to its last. One that renews itself runs on.
+
 ## 2.87.0
 
 - `grant-expense-correct` and `petty-transaction-correct` replace an

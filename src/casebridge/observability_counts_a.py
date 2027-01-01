@@ -61,7 +61,8 @@ COUNTS_11_15: dict[int, tuple[str, ...]] = {
         breaches_regulator_overdue: data_breaches WHERE @!closed AND regulator_notified_on IS NULL
           AND regulator_due_on < @today
         overdue_breach_actions: breach_actions WHERE @open AND due_on < @today
-        active_insurance_policies: insurance_policies WHERE @active AND ends_on >= @today
+        active_insurance_policies: insurance_policies WHERE @active AND starts_on <= @today
+          AND ends_on >= @today
         insurance_renewals_due: insurance_policies WHERE @active AND ends_on >= @today AND ends_on
           <= date('now', '+' || renewal_notice_days || ' days')
         expired_active_insurance_policies: insurance_policies WHERE @active AND ends_on < @today
